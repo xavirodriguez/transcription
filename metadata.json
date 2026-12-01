@@ -1,0 +1,6 @@
+{
+  "name": "Escriba Local",
+  "description": "Estudio local en el navegador para transcribir archivos MP3 y MP4 con Whisper ONNX y FFmpeg.wasm sin servidores externos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
