@@ -1,46 +1,95 @@
 import { WHISPER_MODELS } from '../constants/models';
+import { TTS_PROFILES } from '../constants/ttsProfiles';
+import { OfflineReadinessPanel } from './OfflineReadinessPanel';
 
 export function ReferenceSections() {
   return (
     <div className="mt-16 space-y-16 border-t border-[#E5E4DF] pt-14">
-      <section id="modelos" className="scroll-mt-8">
-        <div className="max-w-2xl">
-          <h2 className="font-[var(--font-display)] text-2xl font-semibold tracking-tight text-[#18181B]">
-            Modelos Whisper ONNX multilingües
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-[#52525B]">
-            Todos los modelos se ejecutan localmente mediante Transformers.js sobre ONNX Runtime Web.
-            Tras la primera descarga, los pesos permanecen en la caché del navegador.
-          </p>
+      <section id="modelos" className="scroll-mt-8 space-y-10">
+        <div>
+          <div className="max-w-2xl">
+            <h2 className="font-[var(--font-display)] text-2xl font-semibold tracking-tight text-[#18181B]">
+              Modelos Whisper ONNX multilingües
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#52525B]">
+              Todos los modelos de transcripción se ejecutan localmente mediante Transformers.js
+              sobre ONNX Runtime Web. Tras la primera descarga, los pesos permanecen en la caché del
+              navegador.
+            </p>
+          </div>
+
+          <div className="mt-5 overflow-x-auto rounded-xl border border-[#E5E4DF] bg-white">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="border-b border-[#E5E4DF] bg-[#FAF9F6] text-xs font-medium text-[#52525B]">
+                <tr>
+                  <th className="px-5 py-3">Modelo</th>
+                  <th className="px-5 py-3">Descarga estimada</th>
+                  <th className="px-5 py-3">Motor recomendado</th>
+                  <th className="px-5 py-3">Criterio de uso</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F0EFEA] text-[#18181B]">
+                {WHISPER_MODELS.map((model) => (
+                  <tr key={model.id} className="hover:bg-[#FAF9F6]/60">
+                    <td className="px-5 py-3.5 font-medium">{model.shortLabel}</td>
+                    <td className="px-5 py-3.5 font-mono text-xs tabular-nums text-[#52525B]">
+                      {model.approxSizeLabel}
+                    </td>
+                    <td className="px-5 py-3.5 text-xs text-[#52525B]">
+                      {model.requiresStrongWebGPU
+                        ? 'WebGPU potente (≥4 GB VRAM)'
+                        : 'WebGPU o WebAssembly'}
+                    </td>
+                    <td className="px-5 py-3.5 text-sm text-[#52525B]">{model.recommendedFor}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
 
-        <div className="mt-6 overflow-x-auto rounded-xl border border-[#E5E4DF] bg-white">
-          <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="border-b border-[#E5E4DF] bg-[#FAF9F6] text-xs font-medium text-[#52525B]">
-              <tr>
-                <th className="px-5 py-3">Modelo</th>
-                <th className="px-5 py-3">Descarga estimada</th>
-                <th className="px-5 py-3">Motor recomendado</th>
-                <th className="px-5 py-3">Criterio de uso</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#F0EFEA] text-[#18181B]">
-              {WHISPER_MODELS.map((model) => (
-                <tr key={model.id} className="hover:bg-[#FAF9F6]/60">
-                  <td className="px-5 py-3.5 font-medium">{model.shortLabel}</td>
-                  <td className="px-5 py-3.5 font-mono text-xs tabular-nums text-[#52525B]">
-                    {model.approxSizeLabel}
-                  </td>
-                  <td className="px-5 py-3.5 text-xs text-[#52525B]">
-                    {model.requiresStrongWebGPU
-                      ? 'WebGPU potente (≥4 GB VRAM)'
-                      : 'WebGPU o WebAssembly'}
-                  </td>
-                  <td className="px-5 py-3.5 text-sm text-[#52525B]">{model.recommendedFor}</td>
+        <div>
+          <div className="max-w-2xl">
+            <h3 className="font-[var(--font-display)] text-xl font-semibold tracking-tight text-[#18181B]">
+              Modelos locales de texto a voz (Francés europeo)
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-[#52525B]">
+              Los motores de síntesis fonemizan el francés y generan audio WAV íntegramente en un
+              Web Worker dedicado, guardando los modelos en Cache Storage u OPFS para reutilizarlos
+              sin conexión.
+            </p>
+          </div>
+
+          <div className="mt-5 overflow-x-auto rounded-xl border border-[#E5E4DF] bg-white">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="border-b border-[#E5E4DF] bg-[#FAF9F6] text-xs font-medium text-[#52525B]">
+                <tr>
+                  <th className="px-5 py-3">Perfil</th>
+                  <th className="px-5 py-3">Voz</th>
+                  <th className="px-5 py-3">Descarga estimada</th>
+                  <th className="px-5 py-3">Licencias</th>
+                  <th className="px-5 py-3">Criterio de uso</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[#F0EFEA] text-[#18181B]">
+                {TTS_PROFILES.map((profile) => (
+                  <tr key={profile.profileId} className="hover:bg-[#FAF9F6]/60">
+                    <td className="px-5 py-3.5 font-medium">{profile.shortLabel}</td>
+                    <td className="px-5 py-3.5 font-mono text-xs text-[#52525B]">
+                      {profile.voiceId}
+                    </td>
+                    <td className="px-5 py-3.5 font-mono text-xs tabular-nums text-[#52525B]">
+                      {profile.approxDownloadLabel}
+                    </td>
+                    <td className="px-5 py-3.5 text-xs text-[#52525B]">
+                      {profile.modelLicense} · CC-BY-4.0
+                    </td>
+                    <td className="px-5 py-3.5 text-sm text-[#52525B]">{profile.recommendedFor}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -71,16 +120,22 @@ export function ReferenceSections() {
             Procesamiento local y arquitectura en Workers
           </h2>
           <p className="mt-2.5 text-sm leading-relaxed text-[#52525B]">
-            Tus archivos MP3 y MP4 nunca abandonan el dispositivo. FFmpeg.wasm extrae la pista de
-            audio y la normaliza a PCM mono de 16 kHz en un Web Worker dedicado; después, otro Web
-            Worker ejecuta Whisper sin bloquear la interfaz.
+            Tus archivos MP3 y MP4 y los textos que escribes en francés nunca abandonan el
+            dispositivo. FFmpeg.wasm, Whisper ONNX, Kokoro-82M y Piper se ejecutan en Web Workers
+            dedicados sin bloquear la interfaz.
           </p>
           <p className="mt-3 text-sm leading-relaxed text-[#52525B]">
-            Para audios largos, el audio normalizado se procesa en ventanas de 30 segundos con 5
-            segundos de solapamiento, manteniendo continuidad en los bordes de cada frase.
+            En transcripción larga, el audio normalizado a PCM de 16 kHz se procesa en ventanas de
+            30 segundos con 5 segundos de solapamiento y puede enviarse localmente al estudio de voz;
+            en texto a voz, los textos largos se segmentan de forma determinista con pausas
+            configurables, marcas de tiempo por fragmento, repetición en bucle, modo dictado con
+            comprobación de acentos, velocidad de estudio, biblioteca persistente en IndexedDB y
+            exportación local a WAV, MP3, SRT y VTT.
           </p>
         </div>
       </section>
+
+      <OfflineReadinessPanel />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { ProcessingStatus } from './components/ProcessingStatus';
 import { ReferenceSections } from './components/ReferenceSections';
 import { TopBar } from './components/TopBar';
 import { TranscriptStudio } from './components/TranscriptStudio';
+import { TTSWorkspace } from './components/TTSWorkspace';
 import { DEFAULT_MODEL_ID } from './constants/models';
 import {
   LocalTranscriptionEngine,
@@ -30,12 +31,18 @@ const INITIAL_PROGRESS: ProgressSnapshot = {
   activeBackend: null,
 };
 
+type WorkspaceTab = 'stt' | 'tts';
+
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaElementRef = useRef<HTMLAudioElement | HTMLVideoElement | null>(null);
   const engineRef = useRef<LocalTranscriptionEngine | null>(null);
 
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('stt');
   const [webgpuAvailable, setWebgpuAvailable] = useState<boolean | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
   const [media, setMedia] = useState<MediaFileInfo | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
@@ -51,12 +58,23 @@ export default function App() {
   const [result, setResult] = useState<TranscriptResult | null>(null);
   const [editableText, setEditableText] = useState<string>('');
   const [editableChunks, setEditableChunks] = useState<TranscriptChunk[]>([]);
+  const [incomingTtsRequest, setIncomingTtsRequest] = useState<{
+    text: string;
+    id: number;
+  } | null>(null);
 
   useEffect(() => {
     engineRef.current = new LocalTranscriptionEngine();
     detectWebGPUSupport().then(setWebgpuAvailable);
 
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
     return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
       engineRef.current?.dispose();
       engineRef.current = null;
     };
@@ -77,6 +95,7 @@ export default function App() {
 
   const triggerFilePicker = () => {
     if (isProcessing) return;
+    setActiveTab('stt');
     fileInputRef.current?.click();
   };
 
@@ -175,6 +194,13 @@ export default function App() {
     });
   };
 
+  const handlePracticeInTts = (textToPractice: string) => {
+    const clean = textToPractice.trim();
+    if (!clean) return;
+    setIncomingTtsRequest({ text: clean, id: Date.now() });
+    setActiveTab('tts');
+  };
+
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-[#18181B]">
       <input
@@ -189,58 +215,123 @@ export default function App() {
       <TopBar onPickFileClick={triggerFilePicker} isProcessing={isProcessing} />
 
       <main id="estudio" className="mx-auto max-w-[1200px] px-6 py-10">
-        <div className="max-w-2xl">
-          <h1 className="font-[var(--font-display)] text-[clamp(1.85rem,3vw,2.6rem)] font-semibold leading-[1.15] tracking-tight text-[#18181B] [text-wrap:balance]">
-            Transcripción fiel de audio y vídeo sin salir de tu navegador
-          </h1>
-          <p className="mt-3 text-[15px] leading-relaxed text-[#52525B]">
-            Extrae el audio de archivos MP4 o normaliza MP3 con FFmpeg.wasm y ejecuta modelos
-            Whisper ONNX mediante WebGPU o WebAssembly, respetando el habla original palabra por
-            palabra.
-          </p>
-        </div>
-
-        <div className="mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-[390px_1fr]">
-          <div className="space-y-5">
-            <MediaDropzone
-              media={media}
-              mediaError={mediaError}
-              isProcessing={isProcessing}
-              mediaElementRef={mediaElementRef}
-              onFileSelected={(file) => void handleFileSelected(file)}
-              onTriggerFilePicker={triggerFilePicker}
-            />
-
-            <ConfigurationPanel
-              config={config}
-              webgpuAvailable={webgpuAvailable}
-              hasMedia={Boolean(media)}
-              isProcessing={isProcessing}
-              onChangeConfig={setConfig}
-              onStartTranscription={() => void handleStartTranscription()}
-              onCancelTranscription={handleCancelTranscription}
-            />
-
-            <ProcessingStatus progress={progress} errorMessage={processError} />
+        <div className="flex flex-wrap items-end justify-between gap-6">
+          <div className="max-w-2xl">
+            <h1 className="font-[var(--font-display)] text-[clamp(1.85rem,3vw,2.6rem)] font-semibold leading-[1.15] tracking-tight text-[#18181B] [text-wrap:balance]">
+              {activeTab === 'stt'
+                ? 'Transcripción fiel de audio y vídeo sin salir de tu navegador'
+                : 'Síntesis de voz en francés europeo directamente en tu navegador'}
+            </h1>
+            <p className="mt-3 text-[15px] leading-relaxed text-[#52525B]">
+              {activeTab === 'stt'
+                ? 'Extrae el audio de archivos MP4 o normaliza MP3 con FFmpeg.wasm y ejecuta modelos Whisper ONNX mediante WebGPU o WebAssembly, respetando el habla original palabra por palabra.'
+                : 'Practica la pronunciación francesa con los modelos abiertos Kokoro-82M y Piper mediante WebGPU o WebAssembly. Tu texto se sintetiza localmente en audio WAV sin enviarse a servidores externos.'}
+            </p>
           </div>
 
-          <TranscriptStudio
-            result={result}
-            editableText={editableText}
-            editableChunks={editableChunks}
-            sourceFileName={media?.name ?? null}
-            onChangeText={setEditableText}
-            onChangeChunkText={handleChunkTextChange}
-            onSeekTo={handleSeekTo}
-          />
+          <div
+            role="tablist"
+            aria-label="Módulo del estudio"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E4DF] bg-[#F2F1EC] p-1 shrink-0"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'stt'}
+              onClick={() => setActiveTab('stt')}
+              className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'stt'
+                  ? 'bg-white text-[#18181B] shadow-xs'
+                  : 'text-[#52525B] hover:text-[#18181B]'
+              }`}
+            >
+              Transcripción (Whisper)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'tts'}
+              onClick={() => setActiveTab('tts')}
+              className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'tts'
+                  ? 'bg-white text-[#18181B] shadow-xs'
+                  : 'text-[#52525B] hover:text-[#18181B]'
+              }`}
+            >
+              Texto a voz (Francés)
+            </button>
+          </div>
         </div>
+
+        {!isOnline && (
+          <div
+            role="status"
+            className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-2.5 text-xs text-[#92400E]"
+          >
+            <span>
+              Modo sin conexión activo: puedes reproducir lecciones guardadas en IndexedDB y usar
+              los modelos previamente descargados en caché.
+            </span>
+            <a
+              href="#offline"
+              className="font-medium underline underline-offset-2 whitespace-nowrap shrink-0"
+            >
+              Ver auditoría local
+            </a>
+          </div>
+        )}
+
+        {activeTab === 'stt' ? (
+          <div className="mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-[390px_1fr]">
+            <div className="space-y-5">
+              <MediaDropzone
+                media={media}
+                mediaError={mediaError}
+                isProcessing={isProcessing}
+                mediaElementRef={mediaElementRef}
+                onFileSelected={(file) => void handleFileSelected(file)}
+                onTriggerFilePicker={triggerFilePicker}
+              />
+
+              <ConfigurationPanel
+                config={config}
+                webgpuAvailable={webgpuAvailable}
+                hasMedia={Boolean(media)}
+                isProcessing={isProcessing}
+                onChangeConfig={setConfig}
+                onStartTranscription={() => void handleStartTranscription()}
+                onCancelTranscription={handleCancelTranscription}
+              />
+
+              <ProcessingStatus progress={progress} errorMessage={processError} />
+            </div>
+
+            <TranscriptStudio
+              result={result}
+              editableText={editableText}
+              editableChunks={editableChunks}
+              sourceFileName={media?.name ?? null}
+              onChangeText={setEditableText}
+              onChangeChunkText={handleChunkTextChange}
+              onSeekTo={handleSeekTo}
+              onPracticeInTts={handlePracticeInTts}
+            />
+          </div>
+        ) : (
+          <div className="mt-8">
+            <TTSWorkspace
+              webgpuAvailable={webgpuAvailable}
+              incomingTextRequest={incomingTtsRequest}
+            />
+          </div>
+        )}
 
         <ReferenceSections />
       </main>
 
       <footer className="mt-16 border-t border-[#E5E4DF] py-7">
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-6 text-xs text-[#71717A]">
-          <span>Escriba Local · Ejecución íntegra en navegador mediante FFmpeg.wasm y Transformers.js</span>
+          <span>Escriba Local · Ejecución íntegra en navegador mediante FFmpeg.wasm, Transformers.js y ONNX Runtime Web</span>
           <span>Sin subida de archivos ni posprocesamiento generativo</span>
         </div>
       </footer>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, Download } from 'lucide-react';
+import { Check, Copy, Download, Volume2 } from 'lucide-react';
 import type { TranscriptChunk, TranscriptResult } from '../types/transcription';
 import {
   formatTimestampShort,
@@ -17,6 +17,7 @@ interface TranscriptStudioProps {
   onChangeText: (nextText: string) => void;
   onChangeChunkText: (chunkId: string, nextText: string) => void;
   onSeekTo: (seconds: number) => void;
+  onPracticeInTts?: (text: string) => void;
 }
 
 type ViewMode = 'continuous' | 'segments';
@@ -29,6 +30,7 @@ export function TranscriptStudio({
   onChangeText,
   onChangeChunkText,
   onSeekTo,
+  onPracticeInTts,
 }: TranscriptStudioProps) {
   const [viewMode, setViewMode] = useState<ViewMode>('continuous');
   const [copied, setCopied] = useState(false);
@@ -169,6 +171,23 @@ export function TranscriptStudio({
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>VTT</span>
           </button>
+
+          {onPracticeInTts && (
+            <button
+              type="button"
+              onClick={() => onPracticeInTts(editableText)}
+              disabled={!editableText.trim()}
+              title={
+                editableText.trim()
+                  ? 'Enviar el texto transcrito al estudio local de texto a voz'
+                  : 'Transcribe o escribe texto antes de enviarlo a texto a voz'
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#1D4ED8]/30 bg-[#1D4ED8]/[0.06] px-3 py-1.5 text-xs font-medium text-[#1D4ED8] transition-colors hover:bg-[#1D4ED8]/[0.12] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
+            >
+              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Practicar en voz</span>
+            </button>
+          )}
         </div>
       </div>
 

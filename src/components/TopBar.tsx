@@ -44,6 +44,12 @@ export function TopBar({ onPickFileClick, isProcessing }: TopBarProps) {
           >
             Privacidad
           </a>
+          <a
+            href="#offline"
+            className="hover:text-[#18181B] transition-colors whitespace-nowrap shrink-0"
+          >
+            Sin conexión
+          </a>
         </nav>
 
         <div className="flex items-center shrink-0">
