@@ -1,6 +1,7 @@
-export type TTSEngineId = 'kokoro' | 'piper';
-export type TTSBackend = 'webgpu' | 'wasm';
+export type TTSEngineId = 'kokoro' | 'piper' | 'pocket' | 'supertonic';
+export type TTSBackend = 'webgpu' | 'wasm' | 'auto';
 export type TTSMp3Bitrate = 128 | 192;
+export type TTSDtype = 'fp32' | 'q8' | 'fp16' | 'hybrid';
 
 export interface TTSSegmentationSettings {
   maxCharsPerSegment: number;
@@ -16,6 +17,11 @@ export interface TTSTimedSegment {
   pauseAfterMs: number;
 }
 
+export interface TTSVoiceOption {
+  id: string;
+  label: string;
+}
+
 export interface TTSEngineProfile {
   profileId: string;
   engineId: TTSEngineId;
@@ -25,13 +31,18 @@ export interface TTSEngineProfile {
   modelRepo: string;
   voiceId: string;
   voiceLabel: string;
+  voices?: TTSVoiceOption[];
+  languageScope: 'fr-FR';
   backend: TTSBackend;
-  dtype: 'fp32' | 'q8';
+  dtype: TTSDtype;
   modelLicense: string;
   voiceLicense: string;
   approxDownloadLabel: string;
   recommendedFor: string;
   supportsSpeedControl: boolean;
+  maxSegmentCharsOverride?: number;
+  isExperimental?: boolean;
+  experimentalNote?: string;
 }
 
 export interface TTSEngineConfig {
@@ -39,12 +50,14 @@ export interface TTSEngineConfig {
   modelId: string;
   voiceId: string;
   backend: TTSBackend;
-  dtype: 'fp32' | 'q8';
+  dtype: TTSDtype;
+  language?: string;
 }
 
 export interface TTSSynthesisOptions {
   voiceId: string;
   speed?: number;
+  language?: string;
   segmentation?: TTSSegmentationSettings;
   signal?: AbortSignal;
 }
@@ -136,6 +149,13 @@ export interface TTSCacheStatus {
   piperCached: boolean;
   piperOpfsVoices: string[];
   piperBytes: number;
+  pocketCached: boolean;
+  pocketBytes: number;
+  supertonicCached: boolean;
+  supertonicFp16Cached: boolean;
+  supertonicWasmCached: boolean;
+  supertonicVoicesCached: number;
+  supertonicBytes: number;
   totalTtsBytes: number;
 }
 
@@ -154,6 +174,25 @@ export interface TTSMp3EvaluationReport {
   mp3SizeBytes: number;
   savingsPercent: number;
   fromLoadedInstance: boolean;
+}
+
+export type AudioExportStatus =
+  | 'idle'
+  | 'loading_ffmpeg'
+  | 'encoding'
+  | 'completed'
+  | 'cancelled'
+  | 'error';
+
+export interface AudioExportState {
+  status: AudioExportStatus;
+  activeTakeId: string | null;
+  activeTakeLabel: string | null;
+  format: 'wav' | 'mp3' | null;
+  bitrateKbps: TTSMp3Bitrate;
+  progress: number;
+  message: string;
+  errorMessage: string | null;
 }
 
 export interface TTSSessionTake {
@@ -181,7 +220,6 @@ export interface TTSSessionTake {
   segments: TTSTimedSegment[];
   phonemes?: string;
   warnings: string[];
-  mp3Url?: string;
   mp3Blob?: Blob;
   mp3Report?: TTSMp3EvaluationReport;
 }
@@ -224,6 +262,7 @@ export type TTSWorkerResponse =
         loadTimeMs: number;
         downloadedBytes: number;
         fromCacheLikely: boolean;
+        actualBackend?: TTSBackend;
         warnings: string[];
       };
     }

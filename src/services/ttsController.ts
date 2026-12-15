@@ -1,6 +1,7 @@
 import TTSWorker from '../workers/tts.worker?worker';
 import type {
   TTSAppError,
+  TTSBackend,
   TTSCacheStatus,
   TTSDiagnosticReport,
   TTSEngineConfig,
@@ -12,6 +13,9 @@ import type {
 } from '../types/tts';
 import { DEFAULT_TTS_SEGMENTATION, TTS_MAX_LONG_CHARS } from '../constants/ttsProfiles';
 import { encodePcmToWav } from '../utils/wavEncoder';
+
+const POCKET_CACHE_NAME = 'pocket-tts-fr-cache';
+const SUPERTONIC_VOICES_CACHE_NAME = 'supertonic-voices-cache';
 
 export function getBrowserAndOSInfo(): { browser: string; os: string } {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
@@ -74,6 +78,14 @@ export async function inspectLocalTTSCacheStatus(): Promise<TTSCacheStatus> {
   let piperBytes = 0;
   const piperOpfsVoices: string[] = [];
 
+  let pocketCached = false;
+  let pocketBytes = 0;
+
+  let supertonicFp16Cached = false;
+  let supertonicWasmCached = false;
+  let supertonicVoicesCached = 0;
+  let supertonicBytes = 0;
+
   if (typeof caches !== 'undefined') {
     try {
       const names = await caches.keys();
@@ -84,16 +96,52 @@ export async function inspectLocalTTSCacheStatus(): Promise<TTSCacheStatus> {
         const sizes = await Promise.all(keys.map((req) => getCachedResponseSize(voiceCache, req)));
         kokoroBytes += sizes.reduce((acc, s) => acc + s, 0);
       }
+
+      if (names.includes(POCKET_CACHE_NAME)) {
+        const pocketCache = await caches.open(POCKET_CACHE_NAME);
+        const keys = await pocketCache.keys();
+        const hasMain = keys.some((req) => req.url.includes('flow_lm_main.onnx'));
+        const hasFlow = keys.some((req) => req.url.includes('flow_lm_flow.onnx'));
+        const hasDecoder = keys.some((req) => req.url.includes('mimi_decoder.onnx'));
+        const hasVoice = keys.some((req) => req.url.includes('estelle.bin'));
+        pocketCached = hasMain && hasFlow && hasDecoder && hasVoice;
+        const sizes = await Promise.all(keys.map((req) => getCachedResponseSize(pocketCache, req)));
+        pocketBytes = sizes.reduce((acc, s) => acc + s, 0);
+      }
+
+      if (names.includes(SUPERTONIC_VOICES_CACHE_NAME)) {
+        const stVoiceCache = await caches.open(SUPERTONIC_VOICES_CACHE_NAME);
+        const keys = await stVoiceCache.keys();
+        supertonicVoicesCached = keys.length;
+        const sizes = await Promise.all(keys.map((req) => getCachedResponseSize(stVoiceCache, req)));
+        supertonicBytes += sizes.reduce((acc, s) => acc + s, 0);
+      }
+
       if (names.includes('transformers-cache')) {
         const tfCache = await caches.open('transformers-cache');
         const keys = await tfCache.keys();
+
         const kokoroKeys = keys.filter((req) => req.url.includes('Kokoro-82M'));
         kokoroFp32Cached = kokoroKeys.some((req) => req.url.endsWith('/model.onnx'));
         kokoroQ8Cached = kokoroKeys.some(
           (req) => req.url.includes('model_quantized.onnx') || req.url.includes('model_q8')
         );
-        const sizes = await Promise.all(kokoroKeys.map((req) => getCachedResponseSize(tfCache, req)));
-        kokoroBytes += sizes.reduce((acc, s) => acc + s, 0);
+        const kokoroSizes = await Promise.all(
+          kokoroKeys.map((req) => getCachedResponseSize(tfCache, req))
+        );
+        kokoroBytes += kokoroSizes.reduce((acc, s) => acc + s, 0);
+
+        const stKeys = keys.filter((req) => req.url.includes('Supertonic-3-ONNX'));
+        supertonicFp16Cached =
+          stKeys.some((req) => req.url.includes('text_encoder') && req.url.includes('fp16')) &&
+          stKeys.some((req) => req.url.includes('latent_denoiser') && req.url.includes('fp16')) &&
+          stKeys.some((req) => req.url.includes('voice_decoder') && req.url.includes('fp16'));
+        supertonicWasmCached =
+          stKeys.some((req) => req.url.includes('text_encoder.onnx')) &&
+          stKeys.some((req) => req.url.includes('latent_denoiser_quantized.onnx')) &&
+          stKeys.some((req) => req.url.includes('voice_decoder.onnx'));
+        const stSizes = await Promise.all(stKeys.map((req) => getCachedResponseSize(tfCache, req)));
+        supertonicBytes += stSizes.reduce((acc, s) => acc + s, 0);
       }
     } catch {
       // Ignorar si Cache API no está accesible
@@ -123,6 +171,8 @@ export async function inspectLocalTTSCacheStatus(): Promise<TTSCacheStatus> {
 
   const kokoroCached = kokoroFp32Cached || kokoroQ8Cached;
   const piperCached = piperOpfsVoices.length > 0;
+  const supertonicCached =
+    (supertonicWasmCached || supertonicFp16Cached) && supertonicVoicesCached > 0;
 
   return {
     kokoroCached,
@@ -133,7 +183,14 @@ export async function inspectLocalTTSCacheStatus(): Promise<TTSCacheStatus> {
     piperCached,
     piperOpfsVoices,
     piperBytes,
-    totalTtsBytes: kokoroBytes + piperBytes,
+    pocketCached,
+    pocketBytes,
+    supertonicCached,
+    supertonicFp16Cached,
+    supertonicWasmCached,
+    supertonicVoicesCached,
+    supertonicBytes,
+    totalTtsBytes: kokoroBytes + piperBytes + pocketBytes + supertonicBytes,
   };
 }
 
@@ -164,8 +221,41 @@ export async function clearPiperCache(): Promise<void> {
   }
 }
 
+export async function clearPocketCache(): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  try {
+    await caches.delete(POCKET_CACHE_NAME);
+  } catch {
+    // Ignorar
+  }
+}
+
+export async function clearSupertonicCache(): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  try {
+    await caches.delete(SUPERTONIC_VOICES_CACHE_NAME);
+    const names = await caches.keys();
+    if (names.includes('transformers-cache')) {
+      const tfCache = await caches.open('transformers-cache');
+      const keys = await tfCache.keys();
+      await Promise.all(
+        keys
+          .filter((req) => req.url.includes('Supertonic-3-ONNX'))
+          .map((req) => tfCache.delete(req))
+      );
+    }
+  } catch {
+    // Ignorar
+  }
+}
+
 export async function clearLocalTTSCache(): Promise<void> {
-  await Promise.all([clearKokoroCache(), clearPiperCache()]);
+  await Promise.all([
+    clearKokoroCache(),
+    clearPiperCache(),
+    clearPocketCache(),
+    clearSupertonicCache(),
+  ]);
 }
 
 export interface TTSControllerCallbacks {
@@ -180,6 +270,7 @@ export class TTSController {
     loadTimeMs: number;
     downloadedBytes: number;
     fromCacheLikely: boolean;
+    actualBackend?: TTSBackend;
     warnings: string[];
   } | null = null;
 
@@ -218,7 +309,7 @@ export class TTSController {
         title: 'WebGPU no disponible en este navegador',
         message: 'No se ha detectado ningún adaptador WebGPU activo.',
         recoverable: true,
-        suggestedAction: 'Cambia a Kokoro WebAssembly (q8) o Piper WASM.',
+        suggestedAction: 'Cambia a Kokoro WebAssembly (q8), Supertonic 3 (con respaldo WASM) o Piper WASM.',
       } satisfies TTSAppError;
     }
 
@@ -230,9 +321,13 @@ export class TTSController {
       const hasEngineCached =
         config.engineId === 'piper'
           ? cache.piperOpfsVoices.includes(config.voiceId)
-          : config.dtype === 'fp32'
-            ? cache.kokoroFp32Cached && cache.kokoroVoicesCached
-            : cache.kokoroQ8Cached && cache.kokoroVoicesCached;
+          : config.engineId === 'pocket'
+            ? cache.pocketCached
+            : config.engineId === 'supertonic'
+              ? cache.supertonicCached
+              : config.dtype === 'fp32'
+                ? cache.kokoroFp32Cached && cache.kokoroVoicesCached
+                : cache.kokoroQ8Cached && cache.kokoroVoicesCached;
 
       if (!hasEngineCached) {
         throw {
@@ -256,6 +351,7 @@ export class TTSController {
     loadTimeMs: number;
     downloadedBytes: number;
     fromCacheLikely: boolean;
+    actualBackend?: TTSBackend;
     warnings: string[];
   }> {
     if (this.isBusy) {
@@ -279,6 +375,7 @@ export class TTSController {
         loadTimeMs: number;
         downloadedBytes: number;
         fromCacheLikely: boolean;
+        actualBackend?: TTSBackend;
         warnings: string[];
       }>(
         {
@@ -351,6 +448,7 @@ export class TTSController {
       loadTimeMs: this.lastLoadStats?.loadTimeMs ?? 0,
       downloadedBytes: this.lastLoadStats?.downloadedBytes ?? 0,
       fromCacheLikely: this.lastLoadStats?.fromCacheLikely ?? false,
+      actualBackend: this.lastLoadStats?.actualBackend,
       warnings: [...(this.lastLoadStats?.warnings ?? [])],
     };
 
@@ -377,6 +475,8 @@ export class TTSController {
           loadStartStats.loadTimeMs = loadPayload.loadTimeMs;
           loadStartStats.downloadedBytes = loadPayload.downloadedBytes;
           loadStartStats.fromCacheLikely = loadPayload.fromCacheLikely;
+          loadStartStats.actualBackend = loadPayload.actualBackend;
+          loadStartStats.warnings = [...loadPayload.warnings];
           this.lastLoadStats = { ...loadStartStats };
           this.loadedProfileKey = `${config.engineId}::${config.modelId}::${config.backend}::${config.dtype}::${config.voiceId}`;
         }
@@ -417,7 +517,7 @@ export class TTSController {
         engineId: config.engineId,
         modelId: config.modelId,
         voiceId: config.voiceId,
-        backend: config.backend,
+        backend: loadStartStats.actualBackend ?? config.backend,
         downloadedBytes: loadStartStats.downloadedBytes,
         fromCacheLikely: loadStartStats.fromCacheLikely,
         loadTimeMs: loadStartStats.loadTimeMs,
@@ -499,6 +599,7 @@ export class TTSController {
       loadTimeMs: number;
       downloadedBytes: number;
       fromCacheLikely: boolean;
+      actualBackend?: TTSBackend;
       warnings: string[];
     }) => void
   ): Promise<T> {

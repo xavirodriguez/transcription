@@ -10,9 +10,15 @@ import {
   clearKokoroCache,
   clearLocalTTSCache,
   clearPiperCache,
+  clearPocketCache,
+  clearSupertonicCache,
   inspectLocalTTSCacheStatus,
 } from '../services/ttsController';
-import { TTSMp3Exporter, type MP3ExportProgress } from '../services/ttsMp3Exporter';
+import {
+  AudioExportService,
+  createInitialAudioExportState,
+  summarizeTakeLabel,
+} from '../services/audioExportService';
 import {
   clearTtsLibraryDb,
   deleteTtsTakeFromDb,
@@ -20,6 +26,7 @@ import {
   saveTtsTake,
 } from '../services/ttsLibraryDb';
 import type {
+  AudioExportState,
   TTSAppError,
   TTSCacheStatus,
   TTSEngineConfig,
@@ -40,18 +47,39 @@ const MAX_SESSION_HISTORY = 12;
 
 function revokeTakeUrls(take: TTSSessionTake) {
   URL.revokeObjectURL(take.audioUrl);
-  if (take.mp3Url) {
-    URL.revokeObjectURL(take.mp3Url);
+}
+
+function toTtsAppError(err: unknown): TTSAppError {
+  if (
+    err &&
+    typeof err === 'object' &&
+    'code' in err &&
+    'title' in err &&
+    'message' in err &&
+    'recoverable' in err &&
+    'suggestedAction' in err
+  ) {
+    return err as TTSAppError;
   }
+  return {
+    code: 'UNKNOWN',
+    title: 'No se pudo completar la operación de voz',
+    message: err instanceof Error ? err.message : 'Error inesperado en el motor TTS.',
+    recoverable: true,
+    suggestedAction: 'Vuelve a intentarlo o cambia de motor en el panel lateral.',
+  };
 }
 
 export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorkspaceProps) {
   const controllerRef = useRef<TTSController | null>(null);
-  const mp3ExporterRef = useRef<TTSMp3Exporter | null>(null);
+  const audioExportServiceRef = useRef<AudioExportService | null>(null);
   const historyRef = useRef<TTSSessionTake[]>([]);
   const lastIncomingIdRef = useRef<number | null>(null);
 
   const [selectedProfileId, setSelectedProfileId] = useState<string>(TTS_PROFILES[0].profileId);
+  const [selectedVoicesByProfile, setSelectedVoicesByProfile] = useState<Record<string, string>>(
+    {}
+  );
   const [text, setText] = useState<string>(TTS_STUDY_PRESETS[0].text);
   const [speed, setSpeed] = useState<number>(1.0);
   const [segmentation, setSegmentation] = useState<TTSSegmentationSettings>(
@@ -68,9 +96,10 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
   const [errorState, setErrorState] = useState<TTSAppError | null>(null);
 
   const [mp3Bitrate, setMp3Bitrate] = useState<TTSMp3Bitrate>(128);
-  const [isExportingMp3, setIsExportingMp3] = useState<boolean>(false);
-  const [mp3Progress, setMp3Progress] = useState<MP3ExportProgress | null>(null);
-  const [mp3Error, setMp3Error] = useState<string | null>(null);
+  const [saveMp3InLibrary, setSaveMp3InLibrary] = useState<boolean>(true);
+  const [exportState, setExportState] = useState<AudioExportState>(() =>
+    createInitialAudioExportState(128)
+  );
   const [ffmpegLoaded, setFfmpegLoaded] = useState<boolean>(false);
 
   const [history, setHistory] = useState<TTSSessionTake[]>([]);
@@ -81,6 +110,29 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
     () => TTS_PROFILES.find((p) => p.profileId === selectedProfileId) ?? TTS_PROFILES[0],
     [selectedProfileId]
   );
+
+  const activeVoiceId = useMemo(() => {
+    if (selectedProfile.voices && selectedProfile.voices.length > 0) {
+      const stored = selectedVoicesByProfile[selectedProfile.profileId];
+      if (stored && selectedProfile.voices.some((v) => v.id === stored)) {
+        return stored;
+      }
+    }
+    return selectedProfile.voiceId;
+  }, [selectedProfile, selectedVoicesByProfile]);
+
+  const effectiveSegmentation = useMemo<TTSSegmentationSettings>(() => {
+    if (
+      selectedProfile.maxSegmentCharsOverride &&
+      segmentation.maxCharsPerSegment > selectedProfile.maxSegmentCharsOverride
+    ) {
+      return {
+        ...segmentation,
+        maxCharsPerSegment: selectedProfile.maxSegmentCharsOverride,
+      };
+    }
+    return segmentation;
+  }, [segmentation, selectedProfile]);
 
   const currentTake = useMemo(
     () => history.find((item) => item.id === currentTakeId) ?? history[0] ?? null,
@@ -123,7 +175,7 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
   useEffect(() => {
     let active = true;
     controllerRef.current = new TTSController();
-    mp3ExporterRef.current = new TTSMp3Exporter();
+    audioExportServiceRef.current = new AudioExportService();
     void refreshCacheStatus();
 
     void loadSavedTtsTakes(MAX_SESSION_HISTORY).then((saved) => {
@@ -154,8 +206,8 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
       window.removeEventListener('offline', handleOffline);
       void controllerRef.current?.dispose();
       controllerRef.current = null;
-      mp3ExporterRef.current?.dispose();
-      mp3ExporterRef.current = null;
+      audioExportServiceRef.current?.disposeAll();
+      audioExportServiceRef.current = null;
       for (const item of historyRef.current) {
         revokeTakeUrls(item);
       }
@@ -172,16 +224,26 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
     (profile = selectedProfile): TTSEngineConfig => ({
       engineId: profile.engineId,
       modelId: profile.modelId,
-      voiceId: profile.voiceId,
+      voiceId: profile.profileId === selectedProfile.profileId ? activeVoiceId : profile.voiceId,
       backend: profile.backend,
       dtype: profile.dtype,
+      language: profile.languageScope,
     }),
-    [selectedProfile]
+    [selectedProfile, activeVoiceId]
   );
 
   const handleSelectProfile = (profileId: string) => {
     if (isBusy) return;
     setSelectedProfileId(profileId);
+    setErrorState(null);
+  };
+
+  const handleSelectVoice = (voiceId: string) => {
+    if (isBusy) return;
+    setSelectedVoicesByProfile((prev) => ({
+      ...prev,
+      [selectedProfile.profileId]: voiceId,
+    }));
     setErrorState(null);
   };
 
@@ -212,7 +274,8 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
         );
       }, 2200);
     } catch (err) {
-      setErrorState(err as TTSAppError);
+      const appErr = toTtsAppError(err);
+      setErrorState(appErr.code === 'CANCELLED' ? null : appErr);
       setProgress(null);
     } finally {
       setIsBusy(false);
@@ -245,7 +308,9 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
     }
 
     setErrorState(null);
-    setMp3Error(null);
+    if (!audioExportServiceRef.current?.isBusy()) {
+      setExportState(createInitialAudioExportState(mp3Bitrate));
+    }
     setIsBusy(true);
     setProgress({
       stage: 'initializing',
@@ -264,7 +329,7 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
         {
           onProgress: (info) => setProgress(info),
         },
-        segmentation
+        effectiveSegmentation
       );
 
       const audioUrl = URL.createObjectURL(result.wavBlob);
@@ -279,8 +344,8 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
         profileId: selectedProfile.profileId,
         profileLabel: selectedProfile.shortLabel,
         engineId: selectedProfile.engineId,
-        voiceId: selectedProfile.voiceId,
-        backend: selectedProfile.backend,
+        voiceId: activeVoiceId,
+        backend: result.report.backend,
         durationSeconds: result.report.audioDurationSeconds,
         generationTimeMs: result.report.generationTimeMs,
         loadTimeMs: result.report.loadTimeMs,
@@ -309,10 +374,11 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
       setCurrentTakeId(take.id);
       setLoadedProfileId(selectedProfile.profileId);
       setProgress(null);
-      void saveTtsTake(take, MAX_SESSION_HISTORY);
+      await saveTtsTake(take, MAX_SESSION_HISTORY);
       await refreshCacheStatus();
     } catch (err) {
-      setErrorState(err as TTSAppError);
+      const appErr = toTtsAppError(err);
+      setErrorState(appErr.code === 'CANCELLED' ? null : appErr);
       setProgress(null);
     } finally {
       setIsBusy(false);
@@ -363,6 +429,7 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
     if (!controllerRef.current) return;
     await controllerRef.current.cancel();
     setLoadedProfileId(null);
+    setErrorState(null);
     setProgress(null);
     setIsBusy(false);
   };
@@ -394,6 +461,26 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
     await refreshCacheStatus();
   };
 
+  const handleClearPocketCache = async () => {
+    if (isBusy) return;
+    if (loadedProfileId?.startsWith('pocket')) {
+      await controllerRef.current?.dispose();
+      setLoadedProfileId(null);
+    }
+    await clearPocketCache();
+    await refreshCacheStatus();
+  };
+
+  const handleClearSupertonicCache = async () => {
+    if (isBusy) return;
+    if (loadedProfileId?.startsWith('supertonic')) {
+      await controllerRef.current?.dispose();
+      setLoadedProfileId(null);
+    }
+    await clearSupertonicCache();
+    await refreshCacheStatus();
+  };
+
   const handleClearAllTtsCache = async () => {
     if (isBusy) return;
     await controllerRef.current?.dispose();
@@ -402,98 +489,239 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
     await refreshCacheStatus();
   };
 
-  const triggerDownload = (blob: Blob, filename: string) => {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
   const handleDownloadTakeWav = (take: TTSSessionTake) => {
-    const dateStamp = new Date(take.createdAt).toISOString().slice(0, 10);
-    triggerDownload(take.wavBlob, `frances_${take.engineId}_${take.voiceId}_${dateStamp}.wav`);
-  };
-
-  const handleDownloadTakeMp3 = (take: TTSSessionTake) => {
-    if (!take.mp3Blob) return;
-    const dateStamp = new Date(take.createdAt).toISOString().slice(0, 10);
-    triggerDownload(take.mp3Blob, `frances_${take.engineId}_${take.voiceId}_${dateStamp}.mp3`);
-  };
-
-  const handleExportMp3 = async (take: TTSSessionTake) => {
-    if (!mp3ExporterRef.current || isExportingMp3 || isBusy) return;
-
-    setMp3Error(null);
-    setIsExportingMp3(true);
-    setMp3Progress({
-      stage: mp3ExporterRef.current.isLoaded() ? 'encoding' : 'loading_ffmpeg',
-      message: mp3ExporterRef.current.isLoaded()
-        ? `Codificando a MP3 (${mp3Bitrate} kbps)…`
-        : 'Preparando FFmpeg.wasm bajo demanda…',
-      progress: 8,
-    });
-
+    if (!audioExportServiceRef.current) return;
     try {
-      const { mp3Blob, report } = await mp3ExporterRef.current.encodeWavToMp3(
-        take.wavBlob,
-        mp3Bitrate,
-        (prog) => setMp3Progress(prog)
-      );
-
-      const mp3Url = URL.createObjectURL(mp3Blob);
-      let updatedForDb: TTSSessionTake | null = null;
-      setHistory((prev) =>
-        prev.map((item) => {
-          if (item.id !== take.id) return item;
-          if (item.mp3Url) {
-            URL.revokeObjectURL(item.mp3Url);
-          }
-          updatedForDb = {
-            ...item,
-            mp3Blob,
-            mp3Url,
-            mp3Report: report,
-          };
-          return updatedForDb;
-        })
-      );
-      if (updatedForDb) {
-        void saveTtsTake(updatedForDb, MAX_SESSION_HISTORY);
+      const { filename } = audioExportServiceRef.current.downloadWav(take);
+      if (!audioExportServiceRef.current.isBusy()) {
+        setExportState({
+          status: 'completed',
+          activeTakeId: take.id,
+          activeTakeLabel: summarizeTakeLabel(take),
+          format: 'wav',
+          bitrateKbps: mp3Bitrate,
+          progress: 100,
+          message: `WAV maestro descargado sin recodificación (${filename}).`,
+          errorMessage: null,
+        });
       }
-      setFfmpegLoaded(mp3ExporterRef.current.isLoaded());
-      setMp3Progress(null);
-
-      const dateStamp = new Date(take.createdAt).toISOString().slice(0, 10);
-      triggerDownload(mp3Blob, `frances_${take.engineId}_${take.voiceId}_${dateStamp}.mp3`);
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'No se pudo exportar a MP3 con FFmpeg.wasm.';
-      setMp3Error(msg);
-      setMp3Progress(null);
-      setFfmpegLoaded(Boolean(mp3ExporterRef.current?.isLoaded()));
-    } finally {
-      setIsExportingMp3(false);
+      if (!audioExportServiceRef.current.isBusy()) {
+        setExportState({
+          status: 'error',
+          activeTakeId: take.id,
+          activeTakeLabel: summarizeTakeLabel(take),
+          format: 'wav',
+          bitrateKbps: mp3Bitrate,
+          progress: 0,
+          message: 'Error al descargar WAV maestro.',
+          errorMessage:
+            err instanceof Error ? err.message : 'No se pudo descargar el WAV maestro.',
+        });
+      }
     }
   };
 
+  const handleDownloadStoredTakeMp3 = (take: TTSSessionTake) => {
+    if (!audioExportServiceRef.current) return;
+    try {
+      const { filename } = audioExportServiceRef.current.downloadStoredMp3(take);
+      if (!audioExportServiceRef.current.isBusy()) {
+        setExportState({
+          status: 'completed',
+          activeTakeId: take.id,
+          activeTakeLabel: summarizeTakeLabel(take),
+          format: 'mp3',
+          bitrateKbps: take.mp3Report?.bitrateKbps ?? mp3Bitrate,
+          progress: 100,
+          message: `MP3 guardado (${take.mp3Report?.bitrateKbps ?? mp3Bitrate} kbps) descargado desde biblioteca local (${filename}).`,
+          errorMessage: null,
+        });
+      }
+    } catch (err) {
+      if (!audioExportServiceRef.current.isBusy()) {
+        setExportState({
+          status: 'error',
+          activeTakeId: take.id,
+          activeTakeLabel: summarizeTakeLabel(take),
+          format: 'mp3',
+          bitrateKbps: mp3Bitrate,
+          progress: 0,
+          message: 'Error al descargar MP3 guardado.',
+          errorMessage:
+            err instanceof Error ? err.message : 'No se pudo descargar el MP3 almacenado.',
+        });
+      }
+    }
+  };
+
+  const runMp3Export = async (take: TTSSessionTake, forceReencode = false) => {
+    if (!audioExportServiceRef.current || isBusy) return;
+
+    if (
+      !forceReencode &&
+      take.mp3Blob instanceof Blob &&
+      take.mp3Report?.bitrateKbps === mp3Bitrate
+    ) {
+      handleDownloadStoredTakeMp3(take);
+      return;
+    }
+
+    if (audioExportServiceRef.current.isBusy()) {
+      setExportState((prev) => ({
+        ...prev,
+        status: 'error',
+        errorMessage:
+          'Ya hay otra exportación a MP3 en curso. Espera a que finalice o cancélala primero.',
+      }));
+      return;
+    }
+
+    const takeLabel = summarizeTakeLabel(take);
+    const alreadyLoaded = audioExportServiceRef.current.isFfmpegLoaded();
+    setExportState({
+      status: alreadyLoaded ? 'encoding' : 'loading_ffmpeg',
+      activeTakeId: take.id,
+      activeTakeLabel: takeLabel,
+      format: 'mp3',
+      bitrateKbps: mp3Bitrate,
+      progress: 8,
+      message: alreadyLoaded
+        ? `Codificando a MP3 (${mp3Bitrate} kbps)…`
+        : 'Preparando FFmpeg.wasm bajo demanda…',
+      errorMessage: null,
+    });
+
+    try {
+      const outcome = await audioExportServiceRef.current.exportMp3FromTake(
+        take,
+        mp3Bitrate,
+        (prog) => {
+          setExportState({
+            status: prog.stage === 'loading_ffmpeg' ? 'loading_ffmpeg' : 'encoding',
+            activeTakeId: take.id,
+            activeTakeLabel: takeLabel,
+            format: 'mp3',
+            bitrateKbps: mp3Bitrate,
+            progress: prog.progress,
+            message: prog.message,
+            errorMessage: null,
+          });
+        }
+      );
+
+      if (outcome.status === 'cancelled') {
+        setFfmpegLoaded(false);
+        setExportState({
+          status: 'cancelled',
+          activeTakeId: take.id,
+          activeTakeLabel: takeLabel,
+          format: 'mp3',
+          bitrateKbps: mp3Bitrate,
+          progress: 0,
+          message: 'Exportación MP3 cancelada. El WAV maestro se conserva intacto.',
+          errorMessage: null,
+        });
+        return;
+      }
+
+      setFfmpegLoaded(audioExportServiceRef.current.isFfmpegLoaded());
+
+      if (saveMp3InLibrary) {
+        const existingItem = historyRef.current.find((item) => item.id === take.id);
+        if (existingItem) {
+          const updatedForDb: TTSSessionTake = {
+            ...existingItem,
+            mp3Blob: outcome.mp3Blob,
+            mp3Report: outcome.report,
+          };
+          setHistory((prev) =>
+            prev.map((item) => (item.id === take.id ? updatedForDb : item))
+          );
+          await saveTtsTake(updatedForDb, MAX_SESSION_HISTORY);
+        }
+      }
+
+      setExportState({
+        status: 'completed',
+        activeTakeId: take.id,
+        activeTakeLabel: takeLabel,
+        format: 'mp3',
+        bitrateKbps: mp3Bitrate,
+        progress: 100,
+        message: saveMp3InLibrary
+          ? `MP3 (${mp3Bitrate} kbps) exportado, descargado (${outcome.filename}) y guardado en IndexedDB.`
+          : `MP3 (${mp3Bitrate} kbps) descargado (${outcome.filename}); se conserva solo el WAV maestro en IndexedDB.`,
+        errorMessage: null,
+      });
+    } catch (err) {
+      setFfmpegLoaded(Boolean(audioExportServiceRef.current?.isFfmpegLoaded()));
+      setExportState({
+        status: 'error',
+        activeTakeId: take.id,
+        activeTakeLabel: takeLabel,
+        format: 'mp3',
+        bitrateKbps: mp3Bitrate,
+        progress: 0,
+        message: 'Error al exportar a MP3.',
+        errorMessage:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo exportar a MP3 con FFmpeg.wasm.',
+      });
+    }
+  };
+
+  const handleRemoveTakeMp3 = async (takeId: string) => {
+    const existingItem = historyRef.current.find((item) => item.id === takeId);
+    if (existingItem) {
+      const updatedForDb: TTSSessionTake = {
+        ...existingItem,
+        mp3Blob: undefined,
+        mp3Report: undefined,
+      };
+      setHistory((prev) =>
+        prev.map((item) => (item.id === takeId ? updatedForDb : item))
+      );
+      await saveTtsTake(updatedForDb, MAX_SESSION_HISTORY);
+    }
+    setExportState((prev) =>
+      prev.activeTakeId === takeId
+        ? {
+            ...createInitialAudioExportState(mp3Bitrate),
+            status: 'completed',
+            activeTakeId: takeId,
+            message: 'MP3 eliminado de IndexedDB; el WAV maestro permanece guardado.',
+          }
+        : prev
+    );
+  };
+
   const handleCancelMp3 = () => {
-    mp3ExporterRef.current?.cancel();
-    setIsExportingMp3(false);
-    setMp3Progress(null);
+    audioExportServiceRef.current?.cancelMp3();
     setFfmpegLoaded(false);
+    setExportState((prev) => ({
+      ...prev,
+      status: 'cancelled',
+      progress: 0,
+      message: 'Exportación MP3 cancelada. El WAV maestro se conserva intacto.',
+      errorMessage: null,
+    }));
   };
 
   const handleDisposeFfmpeg = () => {
-    if (isExportingMp3) return;
-    mp3ExporterRef.current?.dispose();
+    if (audioExportServiceRef.current?.isBusy()) return;
+    audioExportServiceRef.current?.disposeFfmpeg();
     setFfmpegLoaded(false);
+    setExportState((prev) =>
+      prev.status === 'error' ? prev : createInitialAudioExportState(mp3Bitrate)
+    );
   };
 
   const handleDeleteTake = (takeId: string) => {
+    if (audioExportServiceRef.current?.isBusy() && exportState.activeTakeId === takeId) {
+      handleCancelMp3();
+    }
     void deleteTtsTakeFromDb(takeId);
     setHistory((prev) => {
       const target = prev.find((item) => item.id === takeId);
@@ -509,6 +737,9 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
   };
 
   const handleClearHistory = () => {
+    if (audioExportServiceRef.current?.isBusy()) {
+      handleCancelMp3();
+    }
     void clearTtsLibraryDb();
     setHistory((prev) => {
       for (const item of prev) {
@@ -524,8 +755,12 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
     setErrorState(null);
     if (selectedProfile.engineId === 'kokoro') {
       await handleClearKokoroCache();
-    } else {
+    } else if (selectedProfile.engineId === 'piper') {
       await handleClearPiperCache();
+    } else if (selectedProfile.engineId === 'pocket') {
+      await handleClearPocketCache();
+    } else {
+      await handleClearSupertonicCache();
     }
   };
 
@@ -534,6 +769,7 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
       <TTSConfigPanel
         selectedProfileId={selectedProfileId}
         selectedProfile={selectedProfile}
+        selectedVoiceId={activeVoiceId}
         webgpuAvailable={webgpuAvailable}
         wasmSupported={wasmSupported}
         isOnline={isOnline}
@@ -544,6 +780,7 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
         cacheStatus={cacheStatus}
         progress={progress}
         onSelectProfile={handleSelectProfile}
+        onSelectVoice={handleSelectVoice}
         onChangeSpeed={setSpeed}
         onChangeSegmentation={setSegmentation}
         onPreloadModel={() => void handlePreloadModel()}
@@ -552,20 +789,21 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
         onCancel={() => void handleCancel()}
         onClearKokoroCache={() => void handleClearKokoroCache()}
         onClearPiperCache={() => void handleClearPiperCache()}
+        onClearPocketCache={() => void handleClearPocketCache()}
+        onClearSupertonicCache={() => void handleClearSupertonicCache()}
         onClearAllTtsCache={() => void handleClearAllTtsCache()}
       />
 
       <TTSStudio
         text={text}
-        segmentation={segmentation}
+        segmentation={effectiveSegmentation}
         isBusy={isBusy}
         errorState={errorState}
         currentTake={currentTake}
         history={history}
         mp3Bitrate={mp3Bitrate}
-        isExportingMp3={isExportingMp3}
-        mp3Progress={mp3Progress}
-        mp3Error={mp3Error}
+        saveMp3InLibrary={saveMp3InLibrary}
+        exportState={exportState}
         ffmpegLoaded={ffmpegLoaded}
         onChangeText={(next) => {
           setText(next);
@@ -583,11 +821,18 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
           setErrorState(null);
         }}
         onDownloadTakeWav={handleDownloadTakeWav}
-        onDownloadTakeMp3={handleDownloadTakeMp3}
-        onExportMp3={(take) => void handleExportMp3(take)}
+        onDownloadStoredTakeMp3={handleDownloadStoredTakeMp3}
+        onExportOrDownloadMp3={(take) => void runMp3Export(take, false)}
+        onForceReencodeMp3={(take) => void runMp3Export(take, true)}
+        onRemoveStoredMp3={(takeId) => void handleRemoveTakeMp3(takeId)}
         onCancelMp3={handleCancelMp3}
         onDisposeFfmpeg={handleDisposeFfmpeg}
-        onChangeMp3Bitrate={setMp3Bitrate}
+        onClearExportFeedback={() => setExportState(createInitialAudioExportState(mp3Bitrate))}
+        onChangeMp3Bitrate={(bitrate) => {
+          setMp3Bitrate(bitrate);
+          setExportState((prev) => ({ ...prev, bitrateKbps: bitrate }));
+        }}
+        onToggleSaveMp3InLibrary={setSaveMp3InLibrary}
         onSelectTake={(take) => setCurrentTakeId(take.id)}
         onDeleteTake={handleDeleteTake}
         onClearHistory={handleClearHistory}

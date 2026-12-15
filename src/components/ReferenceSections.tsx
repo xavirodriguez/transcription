@@ -76,13 +76,15 @@ export function ReferenceSections() {
                   <tr key={profile.profileId} className="hover:bg-[#FAF9F6]/60">
                     <td className="px-5 py-3.5 font-medium">{profile.shortLabel}</td>
                     <td className="px-5 py-3.5 font-mono text-xs text-[#52525B]">
-                      {profile.voiceId}
+                      {profile.voices
+                        ? `${profile.voices.length} voces (${profile.voices[0].id}–${profile.voices[profile.voices.length - 1].id})`
+                        : profile.voiceId}
                     </td>
                     <td className="px-5 py-3.5 font-mono text-xs tabular-nums text-[#52525B]">
                       {profile.approxDownloadLabel}
                     </td>
                     <td className="px-5 py-3.5 text-xs text-[#52525B]">
-                      {profile.modelLicense} · CC-BY-4.0
+                      {profile.modelLicense} · {profile.voiceLicense}
                     </td>
                     <td className="px-5 py-3.5 text-sm text-[#52525B]">{profile.recommendedFor}</td>
                   </tr>
@@ -121,8 +123,8 @@ export function ReferenceSections() {
           </h2>
           <p className="mt-2.5 text-sm leading-relaxed text-[#52525B]">
             Tus archivos MP3 y MP4 y los textos que escribes en francés nunca abandonan el
-            dispositivo. FFmpeg.wasm, Whisper ONNX, Kokoro-82M y Piper se ejecutan en Web Workers
-            dedicados sin bloquear la interfaz.
+            dispositivo. FFmpeg.wasm, Whisper ONNX, Kokoro-82M, Piper, Pocket TTS (port comunitario)
+            y Supertonic 3 se ejecutan en Web Workers dedicados sin bloquear la interfaz.
           </p>
           <p className="mt-3 text-sm leading-relaxed text-[#52525B]">
             En transcripción larga, el audio normalizado a PCM de 16 kHz se procesa en ventanas de

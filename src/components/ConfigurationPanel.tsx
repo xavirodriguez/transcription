@@ -1,19 +1,28 @@
-import { AlertTriangle, Play, Square } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, Play, Square, Trash2 } from 'lucide-react';
 import { LANGUAGE_OPTIONS, WHISPER_MODELS } from '../constants/models';
 import type {
   DevicePreference,
+  EngineDiagnosticReport,
   TranscriptionConfig,
   WhisperModelId,
 } from '../types/transcription';
+import { formatBytes } from '../utils/formatters';
 
 interface ConfigurationPanelProps {
   config: TranscriptionConfig;
   webgpuAvailable: boolean | null;
   hasMedia: boolean;
   isProcessing: boolean;
+  isDiagnosing: boolean;
+  isClearingCache: boolean;
+  diagnosticReport: EngineDiagnosticReport | null;
+  diagnosticError: string | null;
+  cacheNotice: string | null;
   onChangeConfig: (next: TranscriptionConfig) => void;
   onStartTranscription: () => void;
   onCancelTranscription: () => void;
+  onRunDiagnostics: () => void;
+  onClearCaches: () => void;
 }
 
 export function ConfigurationPanel({
@@ -21,9 +30,16 @@ export function ConfigurationPanel({
   webgpuAvailable,
   hasMedia,
   isProcessing,
+  isDiagnosing,
+  isClearingCache,
+  diagnosticReport,
+  diagnosticError,
+  cacheNotice,
   onChangeConfig,
   onStartTranscription,
   onCancelTranscription,
+  onRunDiagnostics,
+  onClearCaches,
 }: ConfigurationPanelProps) {
   const selectedModel = WHISPER_MODELS.find((m) => m.id === config.modelId) ?? WHISPER_MODELS[1];
 
@@ -34,6 +50,8 @@ export function ConfigurationPanel({
   const handleModelChange = (modelId: WhisperModelId) => {
     onChangeConfig({ ...config, modelId });
   };
+
+  const maintenanceBusy = isProcessing || isDiagnosing || isClearingCache;
 
   return (
     <aside className="rounded-xl border border-[#E5E4DF] bg-white p-5">
@@ -169,6 +187,148 @@ export function ConfigurationPanel({
               <Square className="h-4 w-4" aria-hidden="true" />
               <span>Cancelar procesamiento</span>
             </button>
+          )}
+
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onRunDiagnostics}
+              disabled={maintenanceBusy}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-2.5 py-2 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F0EFEA] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
+            >
+              <Activity className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{isDiagnosing ? 'Diagnosticando…' : 'Diagnosticar motor'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClearCaches}
+              disabled={maintenanceBusy}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-2.5 py-2 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F0EFEA] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
+            >
+              <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{isClearingCache ? 'Limpiando…' : 'Limpiar caché'}</span>
+            </button>
+          </div>
+
+          {cacheNotice && (
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] px-3 py-2 text-xs text-[#166534]">
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{cacheNotice}</span>
+            </div>
+          )}
+
+          {diagnosticError && (
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B]">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{diagnosticError}</span>
+            </div>
+          )}
+
+          {diagnosticReport && (
+            <div className="mt-3 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] p-3 text-xs text-[#3F3F46]">
+              <div className="flex items-center justify-between gap-2 border-b border-[#E5E4DF] pb-2">
+                <span className="font-semibold text-[#18181B]">
+                  Diagnóstico ({diagnosticReport.modelId.replace('onnx-community/', '')})
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-[#71717A]">
+                  {new Date(diagnosticReport.checkedAt).toLocaleTimeString('es-ES')}
+                </span>
+              </div>
+
+              <dl className="mt-2.5 space-y-1.5 font-mono text-[11px] tabular-nums">
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-[#52525B]">WebGPU (1 s):</dt>
+                  <dd
+                    className={
+                      diagnosticReport.webgpuProbeMs !== null
+                        ? 'text-[#166534]'
+                        : 'text-[#991B1B]'
+                    }
+                  >
+                    {diagnosticReport.webgpuProbeMs !== null
+                      ? `OK (${diagnosticReport.webgpuProbeMs.toFixed(0)} ms)`
+                      : 'Fallo'}
+                  </dd>
+                </div>
+                {diagnosticReport.webgpuAdapter && (
+                  <p className="text-[11px] leading-snug text-[#52525B]">
+                    Adaptador: {diagnosticReport.webgpuAdapter.vendor}/
+                    {diagnosticReport.webgpuAdapter.architecture}
+                    {diagnosticReport.webgpuAdapter.description
+                      ? ` (${diagnosticReport.webgpuAdapter.description})`
+                      : ''}
+                    {' · '}f16: {diagnosticReport.webgpuAdapter.hasShaderF16 ? 'sí' : 'no'}
+                    {' · '}maxBuf: {formatBytes(diagnosticReport.webgpuAdapter.maxBufferSize)}
+                  </p>
+                )}
+                {diagnosticReport.webgpuProbeError && (
+                  <p className="break-words text-[11px] leading-snug text-[#991B1B]">
+                    Error WebGPU: {diagnosticReport.webgpuProbeError}
+                  </p>
+                )}
+
+                <div className="flex items-baseline justify-between gap-2 pt-1">
+                  <dt className="text-[#52525B]">WebAssembly (1 s):</dt>
+                  <dd
+                    className={
+                      diagnosticReport.wasmProbeMs !== null ? 'text-[#166534]' : 'text-[#991B1B]'
+                    }
+                  >
+                    {diagnosticReport.wasmProbeMs !== null
+                      ? `OK (${diagnosticReport.wasmProbeMs.toFixed(0)} ms)`
+                      : 'Fallo'}
+                  </dd>
+                </div>
+                {diagnosticReport.wasmProbeError && (
+                  <p className="break-words text-[11px] leading-snug text-[#991B1B]">
+                    Error WASM: {diagnosticReport.wasmProbeError}
+                  </p>
+                )}
+
+                <div className="flex items-baseline justify-between gap-2 pt-1">
+                  <dt className="text-[#52525B]">Aislamiento COOP/COEP:</dt>
+                  <dd className="text-[#18181B]">
+                    {diagnosticReport.crossOriginIsolated ? 'Sí (multi-hilo)' : 'No (1 hilo WASM)'}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-[#52525B]">Caché Whisper/ORT:</dt>
+                  <dd className="text-[#18181B]">
+                    {diagnosticReport.whisperCacheFiles} arch. (
+                    {formatBytes(diagnosticReport.whisperCacheBytes)})
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-[#52525B]">Service Workers:</dt>
+                  <dd className="text-[#18181B]">{diagnosticReport.swRegistrations}</dd>
+                </div>
+              </dl>
+
+              {diagnosticReport.logs.length > 0 && (
+                <details className="mt-2.5 border-t border-[#E5E4DF] pt-2">
+                  <summary className="cursor-pointer text-[11px] font-medium text-[#3F3F46]">
+                    Ver bitácora del diagnóstico ({diagnosticReport.logs.length})
+                  </summary>
+                  <div className="mt-1.5 max-h-36 space-y-1 overflow-y-auto font-mono text-[11px] leading-snug">
+                    {diagnosticReport.logs.map((entry, idx) => (
+                      <div
+                        key={`${entry.timestamp}-${idx}`}
+                        className={
+                          entry.level === 'error'
+                            ? 'text-[#991B1B]'
+                            : entry.level === 'warn'
+                              ? 'text-[#92400E]'
+                              : 'text-[#52525B]'
+                        }
+                      >
+                        [{entry.source}] {entry.message}
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </div>
           )}
         </div>
       </div>

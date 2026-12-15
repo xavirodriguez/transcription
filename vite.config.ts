@@ -24,7 +24,7 @@ export default defineConfig(() => {
           name: 'Escriba Local',
           short_name: 'EscribaLocal',
           description:
-            'Estudio local en el navegador para transcribir MP3/MP4 con Whisper ONNX y sintetizar voz en francés con Kokoro y Piper.',
+            'Estudio local en el navegador para transcribir MP3/MP4 con Whisper ONNX y sintetizar voz en francés con Kokoro, Piper, Pocket TTS y Supertonic 3.',
           theme_color: '#FAF9F6',
           background_color: '#FAF9F6',
           display: 'standalone',
@@ -100,7 +100,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: process.env.DISABLE_HMR !== 'true',
           type: 'module',
         },
       }),
@@ -114,8 +114,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -125,7 +125,7 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     optimizeDeps: {
@@ -133,6 +133,7 @@ export default defineConfig(() => {
         '@ffmpeg/ffmpeg',
         '@ffmpeg/util',
         '@ffmpeg/core',
+        '@huggingface/transformers',
         'kokoro-js',
         'phonemizer',
         'espeak-phonemizer',

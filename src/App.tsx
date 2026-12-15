@@ -9,19 +9,23 @@ import { TTSWorkspace } from './components/TTSWorkspace';
 import { DEFAULT_MODEL_ID } from './constants/models';
 import {
   LocalTranscriptionEngine,
+  TranscriptionStageError,
   detectWebGPUSupport,
 } from './services/transcriptionEngine';
 import type {
+  EngineDiagnosticReport,
   MediaFileInfo,
   ProgressSnapshot,
   TranscriptChunk,
   TranscriptResult,
   TranscriptionConfig,
+  TranscriptionFailureInfo,
 } from './types/transcription';
 import { inspectMediaFile } from './utils/formatters';
 
 const INITIAL_PROGRESS: ProgressSnapshot = {
   stage: 'idle',
+  substageLabel: '',
   message: '',
   ffmpegProgress: 0,
   modelFiles: {},
@@ -29,6 +33,11 @@ const INITIAL_PROGRESS: ProgressSnapshot = {
   transcriptionProgress: 0,
   streamingPreview: '',
   activeBackend: null,
+  startedAt: 0,
+  lastActivityAt: 0,
+  fallbackNotice: null,
+  pcmStats: null,
+  diagnosticLogs: [],
 };
 
 type WorkspaceTab = 'stt' | 'tts';
@@ -55,6 +64,7 @@ export default function App() {
 
   const [progress, setProgress] = useState<ProgressSnapshot>(INITIAL_PROGRESS);
   const [processError, setProcessError] = useState<string | null>(null);
+  const [processFailure, setProcessFailure] = useState<TranscriptionFailureInfo | null>(null);
   const [result, setResult] = useState<TranscriptResult | null>(null);
   const [editableText, setEditableText] = useState<string>('');
   const [editableChunks, setEditableChunks] = useState<TranscriptChunk[]>([]);
@@ -62,6 +72,11 @@ export default function App() {
     text: string;
     id: number;
   } | null>(null);
+  const [isDiagnosing, setIsDiagnosing] = useState<boolean>(false);
+  const [isClearingCache, setIsClearingCache] = useState<boolean>(false);
+  const [diagnosticReport, setDiagnosticReport] = useState<EngineDiagnosticReport | null>(null);
+  const [diagnosticError, setDiagnosticError] = useState<string | null>(null);
+  const [cacheNotice, setCacheNotice] = useState<string | null>(null);
 
   useEffect(() => {
     engineRef.current = new LocalTranscriptionEngine();
@@ -102,6 +117,7 @@ export default function App() {
   const handleFileSelected = async (file: File) => {
     setMediaError(null);
     setProcessError(null);
+    setProcessFailure(null);
 
     try {
       const inspected = await inspectMediaFile(file);
@@ -127,16 +143,17 @@ export default function App() {
     }
   };
 
-  const handleStartTranscription = async () => {
+  const runTranscription = async (targetConfig: TranscriptionConfig) => {
     if (!media || !engineRef.current || isProcessing) return;
 
     setProcessError(null);
+    setProcessFailure(null);
     setResult(null);
     setEditableText('');
     setEditableChunks([]);
 
     try {
-      const output = await engineRef.current.transcribeMedia(media, config, (snapshot) => {
+      const output = await engineRef.current.transcribeMedia(media, targetConfig, (snapshot) => {
         setProgress(snapshot);
       });
 
@@ -153,10 +170,23 @@ export default function App() {
         return;
       }
 
+      if (error instanceof TranscriptionStageError) {
+        setProcessFailure(error.failure);
+        setProcessError(error.failure.message);
+        setProgress((prev) => ({
+          ...prev,
+          stage: 'error',
+          substageLabel: error.failure.substageLabel,
+          message: error.failure.message,
+        }));
+        return;
+      }
+
       const msg =
         error instanceof Error
           ? error.message
           : 'Ocurrió un error inesperado durante la transcripción local.';
+      setProcessFailure(null);
       setProcessError(msg);
       setProgress((prev) => ({
         ...prev,
@@ -166,8 +196,19 @@ export default function App() {
     }
   };
 
+  const handleStartTranscription = async () => {
+    await runTranscription(config);
+  };
+
+  const handleRetryWithWasm = () => {
+    const nextConfig: TranscriptionConfig = { ...config, devicePreference: 'wasm' };
+    setConfig(nextConfig);
+    void runTranscription(nextConfig);
+  };
+
   const handleCancelTranscription = () => {
     engineRef.current?.cancel();
+    setProcessFailure(null);
     setProgress({
       ...INITIAL_PROGRESS,
       stage: 'cancelled',
@@ -201,6 +242,47 @@ export default function App() {
     setActiveTab('tts');
   };
 
+  const handleRunDiagnostics = async () => {
+    if (!engineRef.current || isProcessing || isDiagnosing || isClearingCache) return;
+    setIsDiagnosing(true);
+    setDiagnosticError(null);
+    setCacheNotice(null);
+
+    try {
+      const report = await engineRef.current.runDiagnostics(config.modelId);
+      setDiagnosticReport(report);
+    } catch (error) {
+      const msg =
+        error instanceof Error
+          ? error.message
+          : 'No se pudo completar el diagnóstico del motor Whisper.';
+      setDiagnosticError(msg);
+    } finally {
+      setIsDiagnosing(false);
+    }
+  };
+
+  const handleClearCaches = async () => {
+    if (!engineRef.current || isProcessing || isDiagnosing || isClearingCache) return;
+    setIsClearingCache(true);
+    setCacheNotice(null);
+    setDiagnosticError(null);
+
+    try {
+      const { deletedEntries, unregisteredWorkers } = await engineRef.current.clearLocalCaches();
+      setDiagnosticReport(null);
+      setCacheNotice(
+        `Caché limpiada (${deletedEntries} elementos eliminados, ${unregisteredWorkers} Service Workers retirados). El próximo uso descargará los pesos desde cero.`
+      );
+    } catch (error) {
+      const msg =
+        error instanceof Error ? error.message : 'No se pudo limpiar la caché local.';
+      setDiagnosticError(msg);
+    } finally {
+      setIsClearingCache(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-[#18181B]">
       <input
@@ -225,7 +307,7 @@ export default function App() {
             <p className="mt-3 text-[15px] leading-relaxed text-[#52525B]">
               {activeTab === 'stt'
                 ? 'Extrae el audio de archivos MP4 o normaliza MP3 con FFmpeg.wasm y ejecuta modelos Whisper ONNX mediante WebGPU o WebAssembly, respetando el habla original palabra por palabra.'
-                : 'Practica la pronunciación francesa con los modelos abiertos Kokoro-82M y Piper mediante WebGPU o WebAssembly. Tu texto se sintetiza localmente en audio WAV sin enviarse a servidores externos.'}
+                : 'Practica la pronunciación francesa con Kokoro-82M, Piper, Pocket TTS y Supertonic 3 mediante WebGPU o WebAssembly. Tu texto se sintetiza localmente en audio WAV sin enviarse a servidores externos.'}
             </p>
           </div>
 
@@ -298,12 +380,25 @@ export default function App() {
                 webgpuAvailable={webgpuAvailable}
                 hasMedia={Boolean(media)}
                 isProcessing={isProcessing}
+                isDiagnosing={isDiagnosing}
+                isClearingCache={isClearingCache}
+                diagnosticReport={diagnosticReport}
+                diagnosticError={diagnosticError}
+                cacheNotice={cacheNotice}
                 onChangeConfig={setConfig}
                 onStartTranscription={() => void handleStartTranscription()}
                 onCancelTranscription={handleCancelTranscription}
+                onRunDiagnostics={() => void handleRunDiagnostics()}
+                onClearCaches={() => void handleClearCaches()}
               />
 
-              <ProcessingStatus progress={progress} errorMessage={processError} />
+              <ProcessingStatus
+                progress={progress}
+                errorMessage={processError}
+                failure={processFailure}
+                onRetry={() => void handleStartTranscription()}
+                onRetryWithWasm={handleRetryWithWasm}
+              />
             </div>
 
             <TranscriptStudio

@@ -133,6 +133,10 @@ self.onmessage = async (event: MessageEvent<TTSMp3WorkerRequest>) => {
     let ffmpeg: FFmpeg | null = null;
 
     try {
+      if (!payload.wavBuffer || payload.wavBuffer.byteLength < 44) {
+        throw new Error('El audio WAV maestro está vacío o dañado y no se puede convertir a MP3.');
+      }
+
       const loaded = await getFFmpeg(requestId);
       ffmpeg = loaded.ffmpeg;
 
@@ -187,9 +191,17 @@ self.onmessage = async (event: MessageEvent<TTSMp3WorkerRequest>) => {
         [mp3Buffer]
       );
     } catch (error) {
-      ffmpegLoadingPromise = null;
-      const message =
+      if (!ffmpegInstance) {
+        ffmpegLoadingPromise = null;
+      }
+      const rawMessage =
         error instanceof Error ? error.message : 'Error inesperado al codificar MP3 con FFmpeg.wasm.';
+      const isLoadIssue =
+        !ffmpegInstance &&
+        /fetch|network|import|instantiate|wasm|load/i.test(rawMessage);
+      const message = isLoadIssue
+        ? 'No se pudo cargar FFmpeg.wasm. Si estás sin conexión, verifica que los recursos locales estén en caché desde la pestaña «Sin conexión».'
+        : rawMessage;
       self.postMessage({
         type: 'ERROR',
         requestId,

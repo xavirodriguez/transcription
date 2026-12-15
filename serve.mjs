@@ -1,13 +1,16 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const distDir = path.resolve(__dirname, 'dist');
-const port = Number(process.env.PORT || 3000);
+const distDir = path.resolve(import.meta.dirname, 'dist');
+const rawPort = process.env.PORT ?? '3000';
+const port = Number(rawPort);
 const host = process.env.HOST || '127.0.0.1';
+
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  console.error(`Puerto inválido: "${rawPort}". Usa un puerto fijo válido (por defecto 3000).`);
+  process.exit(1);
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -16,9 +19,13 @@ const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
   '.wasm': 'application/wasm',
   '.data': 'application/octet-stream',
   '.onnx': 'application/octet-stream',
+  '.bin': 'application/octet-stream',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
@@ -30,21 +37,70 @@ if (!fs.existsSync(distDir)) {
   process.exit(1);
 }
 
-const server = http.createServer((req, res) => {
-  const reqUrl = new URL(req.url || '/', `http://${host}:${port}`);
-  let relPath = decodeURIComponent(reqUrl.pathname);
-  if (relPath === '/') relPath = '/index.html';
+function sendPlainError(res, statusCode, message) {
+  res.writeHead(statusCode, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(message);
+}
 
-  const resolvedPath = path.resolve(distDir, `.${relPath}`);
-  if (!resolvedPath.startsWith(distDir)) {
-    res.writeHead(403);
-    res.end('Acceso denegado');
+const server = http.createServer((req, res) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, {
+      Allow: 'GET, HEAD',
+      'Content-Type': 'text/plain; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end('Método no permitido');
+    return;
+  }
+
+  let pathname;
+  try {
+    const reqUrl = new URL(req.url || '/', `http://${host}:${port}`);
+    pathname = decodeURIComponent(reqUrl.pathname);
+  } catch {
+    sendPlainError(res, 400, 'URL malformada');
+    return;
+  }
+
+  const normalizedRel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+  const resolvedPath = path.resolve(distDir, normalizedRel);
+
+  if (resolvedPath !== distDir && !resolvedPath.startsWith(distDir + path.sep)) {
+    sendPlainError(res, 403, 'Acceso denegado');
     return;
   }
 
   let filePath = resolvedPath;
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+  let existsAsFile = false;
+
+  try {
+    const stat = fs.statSync(filePath);
+    if (stat.isFile()) {
+      existsAsFile = true;
+    }
+  } catch {
+    existsAsFile = false;
+  }
+
+  if (!existsAsFile) {
+    const requestedExt = path.extname(resolvedPath).toLowerCase();
+    const looksLikeAsset =
+      (requestedExt !== '' && requestedExt !== '.html') ||
+      normalizedRel.startsWith('assets/');
+
+    if (looksLikeAsset) {
+      sendPlainError(res, 404, 'Recurso no encontrado');
+      return;
+    }
+
     filePath = path.join(distDir, 'index.html');
+    if (!fs.existsSync(filePath)) {
+      sendPlainError(res, 404, 'No se encontró index.html en dist/');
+      return;
+    }
   }
 
   const ext = path.extname(filePath).toLowerCase();
@@ -52,9 +108,38 @@ const server = http.createServer((req, res) => {
 
   res.writeHead(200, {
     'Content-Type': contentType,
-    'Cache-Control': ext === '.html' || filePath.endsWith('sw.js') ? 'no-cache' : 'public, max-age=31536000',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control':
+      ext === '.html' || filePath.endsWith('sw.js')
+        ? 'no-cache'
+        : 'public, max-age=31536000',
   });
-  fs.createReadStream(filePath).pipe(res);
+
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+
+  const stream = fs.createReadStream(filePath);
+  stream.on('error', () => {
+    if (!res.headersSent) {
+      sendPlainError(res, 500, 'Error al leer el recurso estático');
+    } else {
+      res.destroy();
+    }
+  });
+  stream.pipe(res);
+});
+
+server.on('error', (err) => {
+  if (err && typeof err === 'object' && 'code' in err && err.code === 'EADDRINUSE') {
+    console.error(
+      `El puerto fijo ${port} en ${host} ya está ocupado. Cierra el otro proceso antes de iniciar Escriba Local (no se cambia de puerto automáticamente para conservar IndexedDB y las cachés del origen).`
+    );
+    process.exit(1);
+  }
+  console.error('No se pudo iniciar el servidor local:', err);
+  process.exit(1);
 });
 
 server.listen(port, host, () => {

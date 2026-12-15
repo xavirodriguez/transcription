@@ -135,9 +135,16 @@ export class KokoroEngine implements TTSEngine {
 
     const fileProgress = new Map<string, { loaded: number; total: number; progress: number }>();
 
+    const kokoroDtype: 'fp16' | 'fp32' | 'q8' =
+      config.dtype === 'fp32' || config.dtype === 'fp16' || config.dtype === 'q8'
+        ? config.dtype
+        : 'q8';
+    const kokoroDevice: 'wasm' | 'webgpu' =
+      config.backend === 'webgpu' ? 'webgpu' : 'wasm';
+
     this.tts = await KokoroTTS.from_pretrained(config.modelId, {
-      dtype: config.dtype,
-      device: config.backend,
+      dtype: kokoroDtype,
+      device: kokoroDevice,
       progress_callback: (info: {
         status?: string;
         file?: string;

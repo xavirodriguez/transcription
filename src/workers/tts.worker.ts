@@ -8,6 +8,8 @@ import type {
 } from '../types/tts';
 import { KokoroEngine } from './engines/KokoroEngine';
 import { PiperEngine } from './engines/PiperEngine';
+import { PocketTTSEngine } from './engines/PocketTTSEngine';
+import { SupertonicEngine } from './engines/SupertonicEngine';
 
 let activeEngine: TTSEngine | null = null;
 let activeEngineId: TTSEngineId | null = null;
@@ -63,7 +65,8 @@ function mapErrorToAppError(error: unknown): TTSAppError {
       title: 'WebGPU no disponible o incompatible',
       message: rawMessage,
       recoverable: true,
-      suggestedAction: 'Cambia al perfil Kokoro WebAssembly (q8) o al motor Piper WASM.',
+      suggestedAction:
+        'Cambia al perfil Kokoro WebAssembly (q8), Supertonic 3 (con respaldo WASM) o Piper WASM.',
     };
   }
 
@@ -92,7 +95,11 @@ function mapErrorToAppError(error: unknown): TTSAppError {
     lower.includes('quota') ||
     lower.includes('opfs') ||
     lower.includes('indexeddb') ||
-    lower.includes('json')
+    lower.includes('json') ||
+    lower.includes('pkv1') ||
+    lower.includes('pts1') ||
+    lower.includes('incompleto') ||
+    lower.includes('truncado')
   ) {
     return {
       code: 'CACHE_CORRUPTED',
@@ -108,7 +115,8 @@ function mapErrorToAppError(error: unknown): TTSAppError {
     lower.includes('fetch') ||
     lower.includes('network') ||
     lower.includes('404') ||
-    lower.includes('failed to load')
+    lower.includes('failed to load') ||
+    lower.includes('no se pudo descargar')
   ) {
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
     if (offline) {
@@ -159,6 +167,23 @@ function postResponse(response: TTSWorkerResponse, transferables?: Transferable[
   }
 }
 
+function readEngineMetrics(
+  engine: TTSEngine,
+  requestedBackend: TTSWorkerRequest extends never ? never : 'webgpu' | 'wasm' | 'auto'
+) {
+  const downloadedBytes =
+    engine instanceof KokoroEngine ||
+    engine instanceof PiperEngine ||
+    engine instanceof PocketTTSEngine ||
+    engine instanceof SupertonicEngine
+      ? engine.getDownloadedBytes()
+      : 0;
+  const actualBackend =
+    engine instanceof SupertonicEngine ? engine.getActualBackend() : requestedBackend;
+  const warnings = engine instanceof SupertonicEngine ? engine.getLoadWarnings() : [];
+  return { downloadedBytes, actualBackend, warnings };
+}
+
 async function ensureEngine(engineId: TTSEngineId): Promise<TTSEngine> {
   if (activeEngine && activeEngineId === engineId) {
     return activeEngine;
@@ -170,7 +195,11 @@ async function ensureEngine(engineId: TTSEngineId): Promise<TTSEngine> {
     activeEngineId = null;
   }
 
-  activeEngine = engineId === 'kokoro' ? new KokoroEngine() : new PiperEngine();
+  if (engineId === 'kokoro') activeEngine = new KokoroEngine();
+  else if (engineId === 'piper') activeEngine = new PiperEngine();
+  else if (engineId === 'pocket') activeEngine = new PocketTTSEngine();
+  else activeEngine = new SupertonicEngine();
+
   activeEngineId = engineId;
   return activeEngine;
 }
@@ -212,10 +241,10 @@ self.onmessage = async (event: MessageEvent<TTSWorkerRequest>) => {
       });
 
       const loadTimeMs = Math.round(performance.now() - startMs);
-      const downloadedBytes =
-        engine instanceof KokoroEngine || engine instanceof PiperEngine
-          ? engine.getDownloadedBytes()
-          : 0;
+      const { downloadedBytes, actualBackend, warnings } = readEngineMetrics(
+        engine,
+        req.payload.backend
+      );
 
       postResponse({
         type: 'MODEL_READY',
@@ -224,7 +253,8 @@ self.onmessage = async (event: MessageEvent<TTSWorkerRequest>) => {
           loadTimeMs,
           downloadedBytes,
           fromCacheLikely: downloadedBytes === 0,
-          warnings: [],
+          actualBackend,
+          warnings,
         },
       });
     } catch (error) {
@@ -253,10 +283,10 @@ self.onmessage = async (event: MessageEvent<TTSWorkerRequest>) => {
       });
 
       const loadTimeMs = Math.round(performance.now() - loadStartMs);
-      const downloadedBytes =
-        engine instanceof KokoroEngine || engine instanceof PiperEngine
-          ? engine.getDownloadedBytes()
-          : 0;
+      const { downloadedBytes, actualBackend, warnings } = readEngineMetrics(
+        engine,
+        req.payload.config.backend
+      );
 
       postResponse({
         type: 'MODEL_READY',
@@ -265,7 +295,8 @@ self.onmessage = async (event: MessageEvent<TTSWorkerRequest>) => {
           loadTimeMs,
           downloadedBytes,
           fromCacheLikely: downloadedBytes === 0,
-          warnings: [],
+          actualBackend,
+          warnings,
         },
       });
 
@@ -275,6 +306,7 @@ self.onmessage = async (event: MessageEvent<TTSWorkerRequest>) => {
         {
           voiceId: req.payload.config.voiceId,
           speed: req.payload.speed ?? 1,
+          language: req.payload.config.language,
           segmentation: req.payload.segmentation,
           signal: activeAbortController.signal,
         },

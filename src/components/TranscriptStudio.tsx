@@ -204,6 +204,25 @@ export function TranscriptStudio({
         </div>
       ) : activeView === 'continuous' ? (
         <div className="flex flex-1 flex-col p-5">
+          {result && !editableText.trim() && (
+            <div className="mb-3 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs leading-relaxed text-[#92400E]">
+              <p className="font-medium">
+                Whisper completó la inferencia (
+                {result.backendUsed === 'webgpu' ? 'WebGPU' : 'WebAssembly'},{' '}
+                {(result.processingTimeMs / 1000).toFixed(1)} s) sin detectar habla reconocible.
+              </p>
+              {result.pcmStats && (
+                <p className="mt-1 font-mono text-[11px] tabular-nums">
+                  Señal PCM extraída: {result.pcmStats.durationSeconds.toFixed(1)} s · pico{' '}
+                  {result.pcmStats.peakAmplitude.toFixed(3)} · RMS {result.pcmStats.rms.toFixed(4)}.
+                </p>
+              )}
+              <p className="mt-1">
+                Si el archivo contiene voz audible, prueba fijar el idioma manualmente o usar el
+                modelo Whisper Small.
+              </p>
+            </div>
+          )}
           <textarea
             aria-label="Texto transcrito editable"
             value={editableText}

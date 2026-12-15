@@ -67,6 +67,52 @@ export interface TranscriptChunk {
   text: string;
 }
 
+export interface PcmSignalStats {
+  sampleCount: number;
+  durationSeconds: number;
+  peakAmplitude: number;
+  rms: number;
+  nonZeroRatio: number;
+  invalidCount: number;
+}
+
+export interface DiagnosticLogEntry {
+  timestamp: number;
+  level: 'info' | 'warn' | 'error';
+  source: 'ffmpeg' | 'whisper' | 'webgpu' | 'ort' | 'cache';
+  message: string;
+}
+
+export interface WebGpuAdapterSummary {
+  vendor: string;
+  architecture: string;
+  device: string;
+  description: string;
+  isFallbackAdapter: boolean;
+  hasShaderF16: boolean;
+  maxBufferSize: number;
+  maxStorageBufferBindingSize: number;
+}
+
+export interface EngineDiagnosticReport {
+  checkedAt: number;
+  modelId: WhisperModelId;
+  crossOriginIsolated: boolean;
+  hardwareConcurrency: number;
+  swRegistrations: number;
+  whisperCacheFiles: number;
+  whisperCacheBytes: number;
+  webgpuSupported: boolean;
+  webgpuAdapter: WebGpuAdapterSummary | null;
+  webgpuProbeMs: number | null;
+  webgpuProbeError: string | null;
+  webgpuProbeText: string | null;
+  wasmProbeMs: number | null;
+  wasmProbeError: string | null;
+  wasmProbeText: string | null;
+  logs: DiagnosticLogEntry[];
+}
+
 export interface TranscriptResult {
   text: string;
   chunks: TranscriptChunk[];
@@ -75,10 +121,13 @@ export interface TranscriptResult {
   languageSetting: string;
   processingTimeMs: number;
   audioDurationSeconds: number;
+  pcmStats?: PcmSignalStats;
+  diagnosticLogs?: DiagnosticLogEntry[];
 }
 
 export interface ProgressSnapshot {
   stage: PipelineStage;
+  substageLabel: string;
   message: string;
   ffmpegProgress: number; // 0..100
   modelFiles: Record<string, ModelFileProgress>;
@@ -86,4 +135,20 @@ export interface ProgressSnapshot {
   transcriptionProgress: number; // 0..100
   streamingPreview: string;
   activeBackend: ActiveBackend | null;
+  startedAt: number;
+  lastActivityAt: number;
+  fallbackNotice: string | null;
+  currentChunk?: number;
+  totalChunks?: number;
+  pcmStats?: PcmSignalStats | null;
+  diagnosticLogs: DiagnosticLogEntry[];
+}
+
+export interface TranscriptionFailureInfo {
+  stage: Extract<PipelineStage, 'extracting_audio' | 'loading_model' | 'transcribing'>;
+  substageLabel: string;
+  message: string;
+  canRetryWithWasm: boolean;
+  timedOut: boolean;
+  diagnosticLogs?: DiagnosticLogEntry[];
 }

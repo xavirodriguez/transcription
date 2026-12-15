@@ -8,11 +8,22 @@ export interface MP3ExportProgress {
   progress: number;
 }
 
+export type MP3EncodeResult =
+  | {
+      status: 'completed';
+      mp3Blob: Blob;
+      report: TTSMp3EvaluationReport;
+    }
+  | {
+      status: 'cancelled';
+    };
+
 export class TTSMp3Exporter {
   private worker: Worker | null = null;
   private isBusy = false;
   private hasLoadedOnce = false;
-  private pendingReject: ((reason?: unknown) => void) | null = null;
+  private pendingResolve: ((value: MP3EncodeResult) => void) | null = null;
+  private pendingCleanup: (() => void) | null = null;
 
   private ensureWorker(): Worker {
     if (!this.worker) {
@@ -25,37 +36,41 @@ export class TTSMp3Exporter {
     return this.worker !== null && this.hasLoadedOnce;
   }
 
+  public getIsBusy(): boolean {
+    return this.isBusy;
+  }
+
   public async encodeWavToMp3(
     wavBlob: Blob,
     bitrateKbps: TTSMp3Bitrate,
     onProgress?: (progress: MP3ExportProgress) => void
-  ): Promise<{ mp3Blob: Blob; report: TTSMp3EvaluationReport }> {
+  ): Promise<MP3EncodeResult> {
     if (this.isBusy) {
       throw new Error('Ya hay una exportación a MP3 en curso.');
     }
+    if (!(wavBlob instanceof Blob) || wavBlob.size < 44) {
+      throw new Error('El archivo WAV maestro no es válido para exportar a MP3.');
+    }
 
     this.isBusy = true;
-    const requestId = `mp3-${Date.now()}`;
+    const requestId = `mp3-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const wavBuffer = await wavBlob.arrayBuffer();
     const wavSizeBytes = wavBlob.size;
 
     try {
-      const result = await new Promise<{
-        mp3Buffer: ArrayBuffer;
-        loadTimeMs: number;
-        encodeTimeMs: number;
-        fromLoadedInstance: boolean;
-      }>((resolve, reject) => {
+      const outcome = await new Promise<MP3EncodeResult>((resolve, reject) => {
         const worker = this.ensureWorker();
-        this.pendingReject = reject;
+        this.pendingResolve = resolve;
 
         const cleanup = () => {
           worker.removeEventListener('message', handleMessage);
           worker.removeEventListener('error', handleError);
-          if (this.pendingReject === reject) {
-            this.pendingReject = null;
+          if (this.pendingResolve === resolve) {
+            this.pendingResolve = null;
+            this.pendingCleanup = null;
           }
         };
+        this.pendingCleanup = cleanup;
 
         const handleMessage = (event: MessageEvent<TTSMp3WorkerResponse>) => {
           const msg = event.data;
@@ -68,7 +83,26 @@ export class TTSMp3Exporter {
 
           if (msg.type === 'MP3_COMPLETE') {
             cleanup();
-            resolve(msg.payload);
+            this.hasLoadedOnce = true;
+            const mp3Blob = new Blob([msg.payload.mp3Buffer], { type: 'audio/mpeg' });
+            const mp3SizeBytes = mp3Blob.size;
+            const savingsPercent =
+              wavSizeBytes > 0
+                ? Math.max(0, Math.round((1 - mp3SizeBytes / wavSizeBytes) * 100))
+                : 0;
+            resolve({
+              status: 'completed',
+              mp3Blob,
+              report: {
+                bitrateKbps,
+                loadTimeMs: msg.payload.loadTimeMs,
+                encodeTimeMs: msg.payload.encodeTimeMs,
+                wavSizeBytes,
+                mp3SizeBytes,
+                savingsPercent,
+                fromLoadedInstance: msg.payload.fromLoadedInstance,
+              },
+            });
             return;
           }
 
@@ -83,7 +117,7 @@ export class TTSMp3Exporter {
           this.worker?.terminate();
           this.worker = null;
           this.hasLoadedOnce = false;
-          reject(new Error(err.message || 'El Web Worker de exportación MP3 se detuvo.'));
+          reject(new Error(err.message || 'El Web Worker de exportación MP3 se detuvo inesperadamente.'));
         };
 
         worker.addEventListener('message', handleMessage);
@@ -98,44 +132,30 @@ export class TTSMp3Exporter {
         );
       });
 
-      this.hasLoadedOnce = true;
-      const mp3Blob = new Blob([result.mp3Buffer], { type: 'audio/mpeg' });
-      const mp3SizeBytes = mp3Blob.size;
-      const savingsPercent =
-        wavSizeBytes > 0 ? Math.max(0, Math.round((1 - mp3SizeBytes / wavSizeBytes) * 100)) : 0;
-
-      return {
-        mp3Blob,
-        report: {
-          bitrateKbps,
-          loadTimeMs: result.loadTimeMs,
-          encodeTimeMs: result.encodeTimeMs,
-          wavSizeBytes,
-          mp3SizeBytes,
-          savingsPercent,
-          fromLoadedInstance: result.fromLoadedInstance,
-        },
-      };
+      return outcome;
     } finally {
       this.isBusy = false;
     }
   }
 
   public cancel(): void {
+    this.pendingCleanup?.();
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;
     }
     this.hasLoadedOnce = false;
     this.isBusy = false;
-    if (this.pendingReject) {
-      const reject = this.pendingReject;
-      this.pendingReject = null;
-      reject(new Error('Exportación MP3 cancelada por el usuario.'));
+    if (this.pendingResolve) {
+      const resolve = this.pendingResolve;
+      this.pendingResolve = null;
+      this.pendingCleanup = null;
+      resolve({ status: 'cancelled' });
     }
   }
 
   public dispose(): void {
+    this.pendingCleanup?.();
     if (this.worker) {
       try {
         this.worker.postMessage({ type: 'DISPOSE' } satisfies TTSMp3WorkerRequest);
@@ -147,6 +167,11 @@ export class TTSMp3Exporter {
     }
     this.hasLoadedOnce = false;
     this.isBusy = false;
-    this.pendingReject = null;
+    if (this.pendingResolve) {
+      const resolve = this.pendingResolve;
+      this.pendingResolve = null;
+      this.pendingCleanup = null;
+      resolve({ status: 'cancelled' });
+    }
   }
 }

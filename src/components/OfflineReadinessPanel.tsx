@@ -256,6 +256,48 @@ export function OfflineReadinessPanel() {
                 </tr>
 
                 <tr>
+                  <td className="px-5 py-3 font-medium">
+                    Voz francesa Pocket TTS (estelle · experimental)
+                  </td>
+                  <td className="px-5 py-3">
+                    <span
+                      className={
+                        report.pocketReadyOffline ? 'text-[#16A34A] font-medium' : 'text-[#52525B]'
+                      }
+                    >
+                      {report.pocketReadyOffline
+                        ? 'Listo sin conexión (Cache Storage)'
+                        : 'Pendiente de descarga bajo demanda'}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3 text-right font-mono tabular-nums text-[#52525B]">
+                    {formatBytes(report.pocketBytes)}
+                  </td>
+                </tr>
+
+                <tr>
+                  <td className="px-5 py-3 font-medium">
+                    Supertonic 3 (francés europeo · voces F1–F5, M1–M5)
+                  </td>
+                  <td className="px-5 py-3">
+                    <span
+                      className={
+                        report.supertonicReadyOffline
+                          ? 'text-[#16A34A] font-medium'
+                          : 'text-[#52525B]'
+                      }
+                    >
+                      {report.supertonicReadyOffline
+                        ? `Listo sin conexión (${report.supertonicVoicesCached} estilos en caché)`
+                        : 'Pendiente de descarga bajo demanda'}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3 text-right font-mono tabular-nums text-[#52525B]">
+                    {formatBytes(report.supertonicBytes)}
+                  </td>
+                </tr>
+
+                <tr>
                   <td className="px-5 py-3 font-medium">Biblioteca de estudio (IndexedDB)</td>
                   <td className="px-5 py-3 text-[#52525B]">
                     {report.indexedDbCount > 0

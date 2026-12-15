@@ -27,6 +27,11 @@ export interface OfflineAuditReport {
   piperReadyOffline: boolean;
   piperBytes: number;
   piperVoices: string[];
+  pocketReadyOffline: boolean;
+  pocketBytes: number;
+  supertonicReadyOffline: boolean;
+  supertonicBytes: number;
+  supertonicVoicesCached: number;
   indexedDbCount: number;
   indexedDbBytes: number;
   totalLocalBytes: number;
@@ -57,8 +62,71 @@ function emitSwState() {
   }
 }
 
+export async function countActiveServiceWorkers(): Promise<number> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    return 0;
+  }
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    return registrations.length;
+  } catch {
+    return 0;
+  }
+}
+
+export async function clearWhisperAndOnnxCaches(): Promise<{
+  deletedEntries: number;
+  unregisteredWorkers: number;
+}> {
+  let deletedEntries = 0;
+  let unregisteredWorkers = 0;
+
+  if (typeof caches !== 'undefined') {
+    try {
+      const cacheNames = await caches.keys();
+      for (const name of cacheNames) {
+        if (name === 'transformers-cache' || name.includes('transformers') || name.includes('whisper')) {
+          const cache = await caches.open(name);
+          const keys = await cache.keys();
+          for (const req of keys) {
+            const url = req.url.toLowerCase();
+            if (url.includes('whisper') || url.includes('ort-wasm') || url.includes('onnx')) {
+              const removed = await cache.delete(req);
+              if (removed) deletedEntries += 1;
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignorar si Cache API está bloqueada en este origen
+    }
+  }
+
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.DEV) {
+    try {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      for (const reg of registrations) {
+        const ok = await reg.unregister();
+        if (ok) unregisteredWorkers += 1;
+      }
+    } catch {
+      // Ignorar si no es posible desregistrar Service Workers
+    }
+  }
+
+  return { deletedEntries, unregisteredWorkers };
+}
+
 export function initOfflineServiceWorker(): () => void {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    return () => {};
+  }
+
+  if (import.meta.env.DEV) {
+    void navigator.serviceWorker
+      .getRegistrations()
+      .then((registrations) => Promise.all(registrations.map((reg) => reg.unregister())))
+      .catch(() => {});
     return () => {};
   }
 
@@ -183,7 +251,10 @@ export async function runLocalOfflineAudit(): Promise<OfflineAuditReport> {
           const tfCache = await caches.open(name);
           const keys = await tfCache.keys();
           const whisperKeys = keys.filter(
-            (req) => !req.url.includes('Kokoro-82M') && req.url.toLowerCase().includes('whisper')
+            (req) =>
+              !req.url.includes('Kokoro-82M') &&
+              !req.url.includes('Supertonic-3-ONNX') &&
+              req.url.toLowerCase().includes('whisper')
           );
           whisperCacheFiles += whisperKeys.length;
           const sizes = await Promise.all(whisperKeys.map((req) => readCacheEntryBytes(tfCache, req)));
@@ -191,7 +262,11 @@ export async function runLocalOfflineAudit(): Promise<OfflineAuditReport> {
           continue;
         }
 
-        if (name === 'kokoro-voices') {
+        if (
+          name === 'kokoro-voices' ||
+          name === 'pocket-tts-fr-cache' ||
+          name === 'supertonic-voices-cache'
+        ) {
           continue;
         }
 
@@ -201,10 +276,7 @@ export async function runLocalOfflineAudit(): Promise<OfflineAuditReport> {
 
         for (const req of keys) {
           const url = req.url;
-          if (
-            url.endsWith('/') ||
-            url.includes('/index.html')
-          ) {
+          if (url.endsWith('/') || url.includes('/index.html')) {
             shellHtmlCached = true;
           }
           if (url.includes('.wasm') || url.includes('.data')) {
@@ -235,9 +307,12 @@ export async function runLocalOfflineAudit(): Promise<OfflineAuditReport> {
 
   const kokoroReadyOffline = ttsCache.kokoroCached && ttsCache.kokoroVoicesCached;
   const piperReadyOffline = ttsCache.piperCached;
+  const pocketReadyOffline = ttsCache.pocketCached;
+  const supertonicReadyOffline = ttsCache.supertonicCached;
   const appShellOfflineReady =
     serviceWorkerState === 'active' && (shellHtmlCached || shellCacheEntries > 0);
-  const anyVoiceOfflineReady = kokoroReadyOffline || piperReadyOffline;
+  const anyVoiceOfflineReady =
+    kokoroReadyOffline || piperReadyOffline || pocketReadyOffline || supertonicReadyOffline;
   const anyWhisperOfflineReady = whisperCacheFiles > 0;
 
   const totalLocalBytes =
@@ -286,6 +361,11 @@ export async function runLocalOfflineAudit(): Promise<OfflineAuditReport> {
     piperReadyOffline,
     piperBytes: ttsCache.piperBytes,
     piperVoices: ttsCache.piperOpfsVoices,
+    pocketReadyOffline,
+    pocketBytes: ttsCache.pocketBytes,
+    supertonicReadyOffline,
+    supertonicBytes: ttsCache.supertonicBytes,
+    supertonicVoicesCached: ttsCache.supertonicVoicesCached,
     indexedDbCount: library.count,
     indexedDbBytes: library.bytes,
     totalLocalBytes,

@@ -11,6 +11,7 @@ import { formatBytes } from '../utils/formatters';
 interface TTSConfigPanelProps {
   selectedProfileId: string;
   selectedProfile: TTSEngineProfile;
+  selectedVoiceId: string;
   webgpuAvailable: boolean | null;
   wasmSupported: boolean;
   isOnline: boolean;
@@ -21,6 +22,7 @@ interface TTSConfigPanelProps {
   cacheStatus: TTSCacheStatus | null;
   progress: TTSProgressInfo | null;
   onSelectProfile: (profileId: string) => void;
+  onSelectVoice: (voiceId: string) => void;
   onChangeSpeed: (speed: number) => void;
   onChangeSegmentation: (next: TTSSegmentationSettings) => void;
   onPreloadModel: () => void;
@@ -29,12 +31,15 @@ interface TTSConfigPanelProps {
   onCancel: () => void;
   onClearKokoroCache: () => void;
   onClearPiperCache: () => void;
+  onClearPocketCache: () => void;
+  onClearSupertonicCache: () => void;
   onClearAllTtsCache: () => void;
 }
 
 export function TTSConfigPanel({
   selectedProfileId,
   selectedProfile,
+  selectedVoiceId,
   webgpuAvailable,
   wasmSupported,
   isOnline,
@@ -45,6 +50,7 @@ export function TTSConfigPanel({
   cacheStatus,
   progress,
   onSelectProfile,
+  onSelectVoice,
   onChangeSpeed,
   onChangeSegmentation,
   onPreloadModel,
@@ -53,6 +59,8 @@ export function TTSConfigPanel({
   onCancel,
   onClearKokoroCache,
   onClearPiperCache,
+  onClearPocketCache,
+  onClearSupertonicCache,
   onClearAllTtsCache,
 }: TTSConfigPanelProps) {
   const webgpuMismatch = selectedProfile.backend === 'webgpu' && webgpuAvailable === false;
@@ -62,7 +70,13 @@ export function TTSConfigPanel({
   const isSelectedCachedOffline = (() => {
     if (!cacheStatus) return false;
     if (selectedProfile.engineId === 'piper') {
-      return cacheStatus.piperOpfsVoices.includes(selectedProfile.voiceId);
+      return cacheStatus.piperOpfsVoices.includes(selectedVoiceId);
+    }
+    if (selectedProfile.engineId === 'pocket') {
+      return cacheStatus.pocketCached;
+    }
+    if (selectedProfile.engineId === 'supertonic') {
+      return cacheStatus.supertonicCached;
     }
     const hasWeights =
       selectedProfile.dtype === 'fp32'
@@ -75,6 +89,11 @@ export function TTSConfigPanel({
     segmentation.maxCharsPerSegment !== DEFAULT_TTS_SEGMENTATION.maxCharsPerSegment ||
     segmentation.sentencePauseMs !== DEFAULT_TTS_SEGMENTATION.sentencePauseMs ||
     segmentation.paragraphPauseMs !== DEFAULT_TTS_SEGMENTATION.paragraphPauseMs;
+
+  const supertonicSegmentCapped = Boolean(
+    selectedProfile.maxSegmentCharsOverride &&
+      segmentation.maxCharsPerSegment > selectedProfile.maxSegmentCharsOverride
+  );
 
   return (
     <aside className="min-w-0 space-y-5">
@@ -113,6 +132,41 @@ export function TTSConfigPanel({
             </p>
           </div>
 
+          {selectedProfile.voices && selectedProfile.voices.length > 0 && (
+            <div>
+              <label htmlFor="tts-voice-select" className="block text-xs font-medium text-[#3F3F46]">
+                Voz francesa validada ({selectedProfile.shortLabel})
+              </label>
+              <select
+                id="tts-voice-select"
+                value={selectedVoiceId}
+                disabled={isBusy}
+                onChange={(e) => onSelectVoice(e.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-[#D4D4CE] bg-[#FAF9F6] px-3 py-2 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {selectedProfile.voices.map((voice) => (
+                  <option key={voice.id} value={voice.id}>
+                    {voice.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {selectedProfile.isExperimental && selectedProfile.experimentalNote && (
+            <div className="rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-2 text-xs leading-relaxed text-[#52525B]">
+              <strong className="font-medium text-[#18181B]">Soporte experimental:</strong>{' '}
+              {selectedProfile.experimentalNote}
+            </div>
+          )}
+
+          {selectedProfile.backend === 'auto' && webgpuAvailable === false && (
+            <div className="rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-2 text-xs leading-relaxed text-[#52525B]">
+              WebGPU no detectado: {selectedProfile.shortLabel} usará automáticamente el respaldo en{' '}
+              <strong className="font-medium text-[#18181B]">WebAssembly</strong>.
+            </div>
+          )}
+
           {!wasmSupported && (
             <div className="flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2.5 text-xs text-[#991B1B]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -128,7 +182,8 @@ export function TTSConfigPanel({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 Este navegador no tiene WebGPU activo. Selecciona{' '}
-                <strong>Kokoro-82M WebAssembly (q8)</strong> o <strong>Piper SIWIS</strong>.
+                <strong>Kokoro-82M WebAssembly (q8)</strong>, <strong>Supertonic 3</strong> o{' '}
+                <strong>Piper SIWIS</strong>.
               </span>
             </div>
           )}
@@ -145,14 +200,18 @@ export function TTSConfigPanel({
 
           <dl className="space-y-1.5 border-t border-[#F0EFEA] pt-3.5 text-xs text-[#52525B]">
             <div className="flex items-baseline justify-between gap-3">
-              <dt>Voz</dt>
-              <dd className="font-mono text-[#18181B]">{selectedProfile.voiceId}</dd>
+              <dt>Voz e idioma</dt>
+              <dd className="font-mono text-[#18181B]">
+                {selectedVoiceId} · {selectedProfile.languageScope}
+              </dd>
             </div>
             <div className="flex items-baseline justify-between gap-3">
-              <dt>Licencia</dt>
-              <dd className="text-right text-[#18181B]">
-                {selectedProfile.modelLicense} · CC-BY-4.0
-              </dd>
+              <dt className="shrink-0">Licencia modelo</dt>
+              <dd className="text-right text-[#18181B]">{selectedProfile.modelLicense}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-3">
+              <dt className="shrink-0">Licencia voz</dt>
+              <dd className="text-right text-[#18181B]">{selectedProfile.voiceLicense}</dd>
             </div>
             <div className="flex items-baseline justify-between gap-3">
               <dt>Estado en memoria</dt>
@@ -182,7 +241,8 @@ export function TTSConfigPanel({
             />
             {!selectedProfile.supportsSpeedControl && (
               <p className="mt-1 text-xs text-[#71717A]">
-                Piper utiliza la velocidad fija (1.00x) definida en su configuración de voz.
+                {selectedProfile.shortLabel} utiliza velocidad fija (1.00x); puedes ajustar el ritmo
+                de escucha en el reproductor.
               </p>
             )}
           </div>
@@ -274,6 +334,12 @@ export function TTSConfigPanel({
                 <option value={240}>Equilibrado (máx. 240 car. por fragmento)</option>
                 <option value={320}>Amplio (máx. 320 car. por fragmento)</option>
               </select>
+              {supertonicSegmentCapped && selectedProfile.maxSegmentCharsOverride && (
+                <p className="mt-1 text-xs text-[#71717A]">
+                  Supertonic 3 ajusta automáticamente el máximo a{' '}
+                  {selectedProfile.maxSegmentCharsOverride} caracteres por fragmento.
+                </p>
+              )}
             </div>
           </div>
 
@@ -395,6 +461,52 @@ export function TTSConfigPanel({
               type="button"
               onClick={onClearPiperCache}
               disabled={isBusy || !cacheStatus || cacheStatus.piperBytes === 0}
+              className="text-xs font-medium text-[#1D4ED8] hover:underline disabled:cursor-not-allowed disabled:text-[#A1A1AA] disabled:no-underline whitespace-nowrap shrink-0"
+            >
+              Limpiar
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 py-2.5">
+            <div className="min-w-0">
+              <p className="font-medium text-[#18181B]">Pocket TTS (estelle · exp.)</p>
+              <p className="mt-0.5 font-mono tabular-nums text-[#52525B]">
+                {cacheStatus
+                  ? `${formatBytes(cacheStatus.pocketBytes)} · ${
+                      cacheStatus.pocketCached ? 'En caché (sin conexión)' : 'No descargado'
+                    }`
+                  : 'Comprobando…'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClearPocketCache}
+              disabled={isBusy || !cacheStatus || cacheStatus.pocketBytes === 0}
+              className="text-xs font-medium text-[#1D4ED8] hover:underline disabled:cursor-not-allowed disabled:text-[#A1A1AA] disabled:no-underline whitespace-nowrap shrink-0"
+            >
+              Limpiar
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 py-2.5">
+            <div className="min-w-0">
+              <p className="font-medium text-[#18181B]">Supertonic 3 (FR · F1–M5)</p>
+              <p className="mt-0.5 font-mono tabular-nums text-[#52525B]">
+                {cacheStatus
+                  ? `${formatBytes(cacheStatus.supertonicBytes)} · ${
+                      cacheStatus.supertonicCached
+                        ? `En caché (${cacheStatus.supertonicVoicesCached} voces)`
+                        : cacheStatus.supertonicWasmCached || cacheStatus.supertonicFp16Cached
+                          ? 'Pesos en caché'
+                          : 'No descargado'
+                    }`
+                  : 'Comprobando…'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClearSupertonicCache}
+              disabled={isBusy || !cacheStatus || cacheStatus.supertonicBytes === 0}
               className="text-xs font-medium text-[#1D4ED8] hover:underline disabled:cursor-not-allowed disabled:text-[#A1A1AA] disabled:no-underline whitespace-nowrap shrink-0"
             >
               Limpiar

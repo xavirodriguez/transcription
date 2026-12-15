@@ -4,7 +4,7 @@ const DB_NAME = 'escriba-local-tts-library';
 const DB_VERSION = 1;
 const STORE_NAME = 'takes';
 
-interface StoredTTSTake extends Omit<TTSSessionTake, 'audioUrl' | 'mp3Url'> {}
+interface StoredTTSTake extends Omit<TTSSessionTake, 'audioUrl'> {}
 
 function isIndexedDbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
@@ -34,17 +34,24 @@ function openLibraryDb(): Promise<IDBDatabase> {
 }
 
 function serializeTake(take: TTSSessionTake): StoredTTSTake {
-  const { audioUrl: _audioUrl, mp3Url: _mp3Url, ...rest } = take;
-  return rest;
+  const { audioUrl: _audioUrl, mp3Blob, mp3Report, ...rest } = take;
+  const record: StoredTTSTake = { ...rest };
+  if (mp3Blob instanceof Blob && mp3Report) {
+    record.mp3Blob = mp3Blob;
+    record.mp3Report = mp3Report;
+  }
+  return record;
 }
 
 function hydrateTake(stored: StoredTTSTake): TTSSessionTake {
+  const hasValidMp3 = stored.mp3Blob instanceof Blob && Boolean(stored.mp3Report);
   return {
     ...stored,
     segments: Array.isArray(stored.segments) ? stored.segments : [],
     warnings: Array.isArray(stored.warnings) ? stored.warnings : [],
     audioUrl: URL.createObjectURL(stored.wavBlob),
-    mp3Url: stored.mp3Blob ? URL.createObjectURL(stored.mp3Blob) : undefined,
+    mp3Blob: hasValidMp3 ? stored.mp3Blob : undefined,
+    mp3Report: hasValidMp3 ? stored.mp3Report : undefined,
   };
 }
 
