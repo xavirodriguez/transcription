@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ConfigurationPanel } from './components/ConfigurationPanel';
+import { LiveTranslationStudio } from './components/LiveTranslationStudio';
 import { MediaDropzone } from './components/MediaDropzone';
 import { ProcessingStatus } from './components/ProcessingStatus';
 import { ReferenceSections } from './components/ReferenceSections';
@@ -40,7 +41,7 @@ const INITIAL_PROGRESS: ProgressSnapshot = {
   diagnosticLogs: [],
 };
 
-type WorkspaceTab = 'stt' | 'tts';
+type WorkspaceTab = 'stt' | 'live' | 'tts';
 
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -77,6 +78,7 @@ export default function App() {
   const [diagnosticReport, setDiagnosticReport] = useState<EngineDiagnosticReport | null>(null);
   const [diagnosticError, setDiagnosticError] = useState<string | null>(null);
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
+  const [isLiveActive, setIsLiveActive] = useState<boolean>(false);
 
   useEffect(() => {
     engineRef.current = new LocalTranscriptionEngine();
@@ -109,7 +111,7 @@ export default function App() {
     progress.stage === 'transcribing';
 
   const triggerFilePicker = () => {
-    if (isProcessing) return;
+    if (isProcessing || isLiveActive) return;
     setActiveTab('stt');
     fileInputRef.current?.click();
   };
@@ -294,7 +296,7 @@ export default function App() {
         aria-label="Seleccionar archivo MP3 o MP4"
       />
 
-      <TopBar onPickFileClick={triggerFilePicker} isProcessing={isProcessing} />
+      <TopBar onPickFileClick={triggerFilePicker} isProcessing={isProcessing || isLiveActive} />
 
       <main id="estudio" className="mx-auto max-w-[1200px] px-6 py-10">
         <div className="flex flex-wrap items-end justify-between gap-6">
@@ -302,19 +304,23 @@ export default function App() {
             <h1 className="font-[var(--font-display)] text-[clamp(1.85rem,3vw,2.6rem)] font-semibold leading-[1.15] tracking-tight text-[#18181B] [text-wrap:balance]">
               {activeTab === 'stt'
                 ? 'Transcripción fiel de audio y vídeo sin salir de tu navegador'
-                : 'Síntesis de voz en francés europeo directamente en tu navegador'}
+                : activeTab === 'live'
+                  ? 'Traducción simultánea de voz al inglés directamente en tu navegador'
+                  : 'Síntesis de voz en francés europeo directamente en tu navegador'}
             </h1>
             <p className="mt-3 text-[15px] leading-relaxed text-[#52525B]">
               {activeTab === 'stt'
                 ? 'Extrae el audio de archivos MP4 o normaliza MP3 con FFmpeg.wasm y ejecuta modelos Whisper ONNX mediante WebGPU o WebAssembly, respetando el habla original palabra por palabra.'
-                : 'Practica la pronunciación francesa con Kokoro-82M, Piper, Pocket TTS y Supertonic 3 mediante WebGPU o WebAssembly. Tu texto se sintetiza localmente en audio WAV sin enviarse a servidores externos.'}
+                : activeTab === 'live'
+                  ? 'Captura tu micrófono mediante AudioWorklet, convierte la señal a PCM 16 kHz con remuestreo antialiasing y traduce cada intervención al inglés localmente mediante Whisper.'
+                  : 'Practica la pronunciación francesa con Kokoro-82M, Piper, Pocket TTS y Supertonic 3 mediante WebGPU o WebAssembly. Tu texto se sintetiza localmente en audio WAV sin enviarse a servidores externos.'}
             </p>
           </div>
 
           <div
             role="tablist"
             aria-label="Módulo del estudio"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E4DF] bg-[#F2F1EC] p-1 shrink-0"
+            className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[#E5E4DF] bg-[#F2F1EC] p-1 shrink-0"
           >
             <button
               type="button"
@@ -328,6 +334,19 @@ export default function App() {
               }`}
             >
               Transcripción (Whisper)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'live'}
+              onClick={() => setActiveTab('live')}
+              className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'live'
+                  ? 'bg-white text-[#18181B] shadow-xs'
+                  : 'text-[#52525B] hover:text-[#18181B]'
+              }`}
+            >
+              Traducción en directo
             </button>
             <button
               type="button"
@@ -363,56 +382,65 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'stt' ? (
-          <div className="mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-[390px_1fr]">
-            <div className="space-y-5">
-              <MediaDropzone
-                media={media}
-                mediaError={mediaError}
-                isProcessing={isProcessing}
-                mediaElementRef={mediaElementRef}
-                onFileSelected={(file) => void handleFileSelected(file)}
-                onTriggerFilePicker={triggerFilePicker}
-              />
+        <div className={activeTab === 'stt' ? 'mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-[390px_1fr]' : 'hidden'}>
+          <div className="space-y-5">
+            <MediaDropzone
+              media={media}
+              mediaError={mediaError}
+              isProcessing={isProcessing}
+              mediaElementRef={mediaElementRef}
+              onFileSelected={(file) => void handleFileSelected(file)}
+              onTriggerFilePicker={triggerFilePicker}
+            />
 
-              <ConfigurationPanel
-                config={config}
-                webgpuAvailable={webgpuAvailable}
-                hasMedia={Boolean(media)}
-                isProcessing={isProcessing}
-                isDiagnosing={isDiagnosing}
-                isClearingCache={isClearingCache}
-                diagnosticReport={diagnosticReport}
-                diagnosticError={diagnosticError}
-                cacheNotice={cacheNotice}
-                onChangeConfig={setConfig}
-                onStartTranscription={() => void handleStartTranscription()}
-                onCancelTranscription={handleCancelTranscription}
-                onRunDiagnostics={() => void handleRunDiagnostics()}
-                onClearCaches={() => void handleClearCaches()}
-              />
+            <ConfigurationPanel
+              config={config}
+              webgpuAvailable={webgpuAvailable}
+              hasMedia={Boolean(media)}
+              isProcessing={isProcessing}
+              isDiagnosing={isDiagnosing}
+              isClearingCache={isClearingCache}
+              diagnosticReport={diagnosticReport}
+              diagnosticError={diagnosticError}
+              cacheNotice={cacheNotice}
+              onChangeConfig={setConfig}
+              onStartTranscription={() => void handleStartTranscription()}
+              onCancelTranscription={handleCancelTranscription}
+              onRunDiagnostics={() => void handleRunDiagnostics()}
+              onClearCaches={() => void handleClearCaches()}
+            />
 
-              <ProcessingStatus
-                progress={progress}
-                errorMessage={processError}
-                failure={processFailure}
-                onRetry={() => void handleStartTranscription()}
-                onRetryWithWasm={handleRetryWithWasm}
-              />
-            </div>
-
-            <TranscriptStudio
-              result={result}
-              editableText={editableText}
-              editableChunks={editableChunks}
-              sourceFileName={media?.name ?? null}
-              onChangeText={setEditableText}
-              onChangeChunkText={handleChunkTextChange}
-              onSeekTo={handleSeekTo}
-              onPracticeInTts={handlePracticeInTts}
+            <ProcessingStatus
+              progress={progress}
+              errorMessage={processError}
+              failure={processFailure}
+              onRetry={() => void handleStartTranscription()}
+              onRetryWithWasm={handleRetryWithWasm}
             />
           </div>
-        ) : (
+
+          <TranscriptStudio
+            result={result}
+            editableText={editableText}
+            editableChunks={editableChunks}
+            sourceFileName={media?.name ?? null}
+            onChangeText={setEditableText}
+            onChangeChunkText={handleChunkTextChange}
+            onSeekTo={handleSeekTo}
+            onPracticeInTts={handlePracticeInTts}
+          />
+        </div>
+
+        <div className={activeTab === 'live' ? 'mt-8' : 'hidden'}>
+          <LiveTranslationStudio
+            webgpuAvailable={webgpuAvailable}
+            isActiveTab={activeTab === 'live'}
+            sttBusy={isProcessing || isDiagnosing || isClearingCache}
+            onActiveStateChange={setIsLiveActive}
+          />
+        </div>
+
+        {activeTab === 'tts' && (
           <div className="mt-8">
             <TTSWorkspace
               webgpuAvailable={webgpuAvailable}

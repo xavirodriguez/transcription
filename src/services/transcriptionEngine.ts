@@ -1,9 +1,9 @@
 import FFmpegWorker from '../workers/ffmpeg.worker?worker';
-import WhisperWorker from '../workers/whisper.worker?worker';
 import {
   clearWhisperAndOnnxCaches,
   countActiveServiceWorkers,
 } from './offlineAudit';
+import { sharedWhisperWorker } from './sharedWhisperWorker';
 import type {
   ActiveBackend,
   DiagnosticLogEntry,
@@ -57,7 +57,6 @@ export async function detectWebGPUSupport(): Promise<boolean> {
 
 export class LocalTranscriptionEngine {
   private ffmpegWorker: Worker | null = null;
-  private whisperWorker: Worker | null = null;
   private activeJobId: string | null = null;
   private activeReject: ((reason?: unknown) => void) | null = null;
   private activeTimeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -70,10 +69,7 @@ export class LocalTranscriptionEngine {
   }
 
   private ensureWhisperWorker(): Worker {
-    if (!this.whisperWorker) {
-      this.whisperWorker = new WhisperWorker();
-    }
-    return this.whisperWorker;
+    return sharedWhisperWorker.getWorker();
   }
 
   private clearActiveTimeout(): void {
@@ -91,17 +87,18 @@ export class LocalTranscriptionEngine {
   }
 
   private resetWhisperWorker(): void {
-    if (this.whisperWorker) {
-      this.whisperWorker.terminate();
-      this.whisperWorker = null;
-    }
+    sharedWhisperWorker.resetWorker('stt');
   }
 
   public cancel(): void {
+    const cancelledJobId = this.activeJobId;
     this.activeJobId = null;
     this.clearActiveTimeout();
     this.resetFFmpegWorker();
     this.resetWhisperWorker();
+    if (cancelledJobId) {
+      sharedWhisperWorker.release('stt', cancelledJobId);
+    }
 
     if (this.activeReject) {
       this.activeReject(new Error('CANCELLED_BY_USER'));
@@ -117,23 +114,31 @@ export class LocalTranscriptionEngine {
     deletedEntries: number;
     unregisteredWorkers: number;
   }> {
+    if (sharedWhisperWorker.isBusyFor('stt')) {
+      throw new Error(
+        'Detén la sesión de traducción en directo antes de limpiar la caché del motor Whisper.'
+      );
+    }
     this.resetWhisperWorker();
     return clearWhisperAndOnnxCaches();
   }
 
   public async runDiagnostics(modelId: WhisperModelId): Promise<EngineDiagnosticReport> {
-    if (this.activeJobId) {
-      throw new Error('Espera o cancela la transcripción en curso antes de ejecutar el diagnóstico.');
+    if (this.activeJobId || sharedWhisperWorker.isBusyFor('diagnose')) {
+      throw new Error(
+        'Espera o detén la operación activa de Whisper antes de ejecutar el diagnóstico.'
+      );
     }
 
     const swRegistrations = await countActiveServiceWorkers();
     const diagId = `diag-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const worker = new WhisperWorker();
+    const worker = sharedWhisperWorker.acquire('diagnose', diagId);
 
     try {
       const report = await new Promise<EngineDiagnosticReport>((resolve, reject) => {
         const timer = setTimeout(() => {
           cleanup();
+          sharedWhisperWorker.resetWorker('diagnose');
           reject(
             new Error(
               'El autodiagnóstico superó 60 s sin completar la micro-prueba en WebGPU/WebAssembly.'
@@ -150,11 +155,15 @@ export class LocalTranscriptionEngine {
               ...(data.report as EngineDiagnosticReport),
               swRegistrations,
             });
+          } else if (data.type === 'diagnose-error') {
+            cleanup();
+            reject(new Error(data.error || 'No se pudo completar el autodiagnóstico.'));
           }
         };
 
         const handleError = (err: ErrorEvent) => {
           cleanup();
+          sharedWhisperWorker.resetWorker('diagnose');
           reject(new Error(err.message || 'Error interno al ejecutar el diagnóstico en el worker.'));
         };
 
@@ -175,7 +184,7 @@ export class LocalTranscriptionEngine {
 
       return report;
     } finally {
-      worker.terminate();
+      sharedWhisperWorker.release('diagnose', diagId);
     }
   }
 
@@ -185,6 +194,7 @@ export class LocalTranscriptionEngine {
     onProgress: (snapshot: ProgressSnapshot) => void
   ): Promise<TranscriptResult> {
     const jobId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    sharedWhisperWorker.acquire('stt', jobId);
     this.activeJobId = jobId;
     const startedAt = Date.now();
     const collectedLogs: DiagnosticLogEntry[] = [];
@@ -234,67 +244,73 @@ export class LocalTranscriptionEngine {
       onProgress(currentSnapshot);
     };
 
-    emit({});
+    try {
+      emit({});
 
-    const extraction = await this.runFFmpegExtraction(
-      jobId,
-      media,
-      (progress, substageLabel, message) => {
-        emit({
-          stage: 'extracting_audio',
-          ...(substageLabel ? { substageLabel } : {}),
-          ...(typeof progress === 'number' ? { ffmpegProgress: progress } : {}),
-          ...(message ? { message } : {}),
+      const extraction = await this.runFFmpegExtraction(
+        jobId,
+        media,
+        (progress, substageLabel, message) => {
+          emit({
+            stage: 'extracting_audio',
+            ...(substageLabel ? { substageLabel } : {}),
+            ...(typeof progress === 'number' ? { ffmpegProgress: progress } : {}),
+            ...(message ? { message } : {}),
+          });
+        }
+      );
+
+      if (this.activeJobId !== jobId) {
+        throw new Error('CANCELLED_BY_USER');
+      }
+
+      if (extraction.pcmStats) {
+        appendLog({
+          timestamp: Date.now(),
+          level: 'info',
+          source: 'ffmpeg',
+          message: `Audio PCM 16 kHz válido (${extraction.pcmStats.durationSeconds.toFixed(1)} s, pico ${extraction.pcmStats.peakAmplitude.toFixed(3)}, RMS ${extraction.pcmStats.rms.toFixed(4)}).`,
         });
       }
-    );
 
-    if (this.activeJobId !== jobId) {
-      throw new Error('CANCELLED_BY_USER');
-    }
-
-    if (extraction.pcmStats) {
-      appendLog({
-        timestamp: Date.now(),
-        level: 'info',
-        source: 'ffmpeg',
-        message: `Audio PCM 16 kHz válido (${extraction.pcmStats.durationSeconds.toFixed(1)} s, pico ${extraction.pcmStats.peakAmplitude.toFixed(3)}, RMS ${extraction.pcmStats.rms.toFixed(4)}).`,
+      emit({
+        stage: 'loading_model',
+        substageLabel: 'Preparando entorno Whisper ONNX',
+        ffmpegProgress: 100,
+        pcmStats: extraction.pcmStats,
+        message: 'Inicializando modelo Whisper ONNX…',
       });
+
+      const result = await this.runWhisperWithFallback(
+        jobId,
+        extraction.pcmBuffer,
+        extraction.pcmStats,
+        media.durationSeconds,
+        config,
+        (patch) => emit(patch),
+        appendLog,
+        () => [...collectedLogs]
+      );
+
+      emit({
+        stage: 'completed',
+        substageLabel: 'Transcripción finalizada',
+        transcriptionProgress: 100,
+        message: 'Transcripción completada localmente.',
+        activeBackend: result.backendUsed,
+      });
+
+      return {
+        ...result,
+        pcmStats: extraction.pcmStats ?? result.pcmStats,
+        diagnosticLogs: [...collectedLogs],
+      };
+    } finally {
+      if (this.activeJobId === jobId) {
+        this.activeJobId = null;
+      }
+      sharedWhisperWorker.release('stt', jobId);
     }
-
-    emit({
-      stage: 'loading_model',
-      substageLabel: 'Preparando entorno Whisper ONNX',
-      ffmpegProgress: 100,
-      pcmStats: extraction.pcmStats,
-      message: 'Inicializando modelo Whisper ONNX…',
-    });
-
-    const result = await this.runWhisperWithFallback(
-      jobId,
-      extraction.pcmBuffer,
-      extraction.pcmStats,
-      media.durationSeconds,
-      config,
-      (patch) => emit(patch),
-      appendLog,
-      () => [...collectedLogs]
-    );
-
-    emit({
-      stage: 'completed',
-      substageLabel: 'Transcripción finalizada',
-      transcriptionProgress: 100,
-      message: 'Transcripción completada localmente.',
-      activeBackend: result.backendUsed,
-    });
-
-    this.activeJobId = null;
-    return {
-      ...result,
-      pcmStats: extraction.pcmStats ?? result.pcmStats,
-      diagnosticLogs: [...collectedLogs],
-    };
   }
 
   private runFFmpegExtraction(

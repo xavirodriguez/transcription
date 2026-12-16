@@ -76,3 +76,12 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
 
 export const DEFAULT_MODEL_ID = 'onnx-community/whisper-base' as const;
 export const MAX_RECOMMENDED_FILE_BYTES = 500 * 1024 * 1024; // 500 MB warning threshold
+
+export const LIVE_TRANSLATION_MODELS = WHISPER_MODELS.filter(
+  (model) => !model.requiresStrongWebGPU
+);
+
+export const LIVE_SOURCE_LANGUAGE_OPTIONS: LanguageOption[] = LANGUAGE_OPTIONS.filter(
+  (lang) => lang.code !== 'auto' && lang.code !== 'english'
+);
+

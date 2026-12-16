@@ -57,6 +57,7 @@ interface GPUDeviceWithEvents {
 
 interface WhisperTokenizerInstance {
   timestamp_begin: number;
+  decode: (tokens: bigint[], options?: { skip_special_tokens?: boolean }) => string;
   _decode_asr: (
     sequences: Array<{
       tokens: bigint[];
@@ -99,7 +100,27 @@ interface DiagnoseRequest {
   modelId: WhisperModelId;
 }
 
-type WorkerRequest = TranscribeRequest | DiagnoseRequest;
+interface PrepareModelRequest {
+  id: string;
+  action: 'prepare-model';
+  modelId: WhisperModelId;
+  devicePreference: DevicePreference;
+}
+
+interface TranslateChunkRequest {
+  id: string;
+  action: 'translate-chunk';
+  pcmBuffer: ArrayBuffer;
+  modelId: WhisperModelId;
+  sourceLanguage: string;
+  devicePreference: DevicePreference;
+}
+
+type WorkerRequest =
+  | TranscribeRequest
+  | DiagnoseRequest
+  | PrepareModelRequest
+  | TranslateChunkRequest;
 
 interface WebGPUCheckResult {
   available: boolean;
@@ -121,6 +142,7 @@ const MAX_DIAGNOSTIC_LOGS = 40;
 
 let cachedPipeline: AutomaticSpeechRecognitionPipeline | null = null;
 let cachedKey: string | null = null;
+let activeOperation: { id: string; action: WorkerRequest['action'] } | null = null;
 
 function createLogger(
   requestId: string,
@@ -262,6 +284,8 @@ function isWhisperTokenizer(tok: unknown): tok is WhisperTokenizerArg & WhisperT
     tok &&
       (typeof tok === 'object' || typeof tok === 'function') &&
       'timestamp_begin' in tok &&
+      'decode' in tok &&
+      typeof (tok as { decode?: unknown }).decode === 'function' &&
       '_decode_asr' in tok &&
       typeof (tok as { _decode_asr?: unknown })._decode_asr === 'function'
   );
@@ -1208,16 +1232,242 @@ async function handleTranscribe(msg: TranscribeRequest): Promise<void> {
   }
 }
 
+async function handlePrepareModel(msg: PrepareModelRequest): Promise<void> {
+  const { id, modelId, devicePreference } = msg;
+  const logger = createLogger(id, false);
+  let currentBackend: ActiveBackend = devicePreference === 'wasm' ? 'wasm' : 'webgpu';
+
+  try {
+    const resolved = await resolveBackend(devicePreference);
+    currentBackend = resolved.backend;
+
+    if (resolved.fallbackNotice) {
+      logger.push('warn', 'webgpu', resolved.fallbackNotice);
+    }
+
+    await getTranscriber(modelId, currentBackend, id, resolved.adapter, logger.push, true);
+    const effectiveBackend: ActiveBackend = cachedKey?.endsWith('::webgpu') ? 'webgpu' : 'wasm';
+
+    self.postMessage({
+      type: 'prepare-model-result',
+      id,
+      backendUsed: effectiveBackend,
+      fallbackNotice: resolved.fallbackNotice,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'No se pudo cargar el modelo Whisper para traducción en directo.';
+    self.postMessage({
+      type: 'prepare-model-error',
+      id,
+      backend: currentBackend,
+      error: message,
+      canRetryWithWasm: currentBackend === 'webgpu',
+    });
+  }
+}
+
+async function handleTranslateChunk(msg: TranslateChunkRequest): Promise<void> {
+  const { id, pcmBuffer, modelId, sourceLanguage, devicePreference } = msg;
+  const startedAt = performance.now();
+  const logger = createLogger(id, false);
+  let currentBackend: ActiveBackend = devicePreference === 'wasm' ? 'wasm' : 'webgpu';
+  let gpuCleanup: (() => void) | null = null;
+
+  try {
+    if (!(pcmBuffer instanceof ArrayBuffer) || pcmBuffer.byteLength < 4 || pcmBuffer.byteLength % 4 !== 0) {
+      throw new Error('El fragmento de audio recibido está vacío o no es válido.');
+    }
+
+    const audio = new Float32Array(pcmBuffer);
+    if (audio.length === 0) {
+      throw new Error('El fragmento de audio está vacío.');
+    }
+
+    const resolved = await resolveBackend(devicePreference);
+    currentBackend = resolved.backend;
+
+    const transcriber = await getTranscriber(
+      modelId,
+      currentBackend,
+      id,
+      resolved.adapter,
+      logger.push,
+      false
+    );
+
+    const effectiveBackend: ActiveBackend = cachedKey?.endsWith('::webgpu') ? 'webgpu' : 'wasm';
+    currentBackend = effectiveBackend;
+
+    const processor = transcriber.processor;
+    if (!isCallableProcessor(processor)) {
+      throw new Error('El extractor de características de Whisper no pudo inicializarse.');
+    }
+    const candidateTokenizer: unknown = transcriber.tokenizer ?? processor.tokenizer;
+    if (!isWhisperTokenizer(candidateTokenizer)) {
+      throw new Error('El tokenizador de Whisper no está disponible en la sesión.');
+    }
+    const tokenizer = candidateTokenizer;
+
+    const hopLength = processor.feature_extractor?.config?.hop_length ?? 160;
+    const maxSourcePositions =
+      typeof transcriber.model.config === 'object' &&
+      transcriber.model.config &&
+      'max_source_positions' in transcriber.model.config &&
+      typeof (transcriber.model.config as { max_source_positions?: unknown }).max_source_positions ===
+        'number'
+        ? (transcriber.model.config as { max_source_positions: number }).max_source_positions
+        : 1500;
+    const timePrecision = CHUNK_LENGTH_S / maxSourcePositions;
+
+    const gpuMonitor =
+      effectiveBackend === 'webgpu'
+        ? await attachWebGpuErrorMonitor(logger.push)
+        : { fatalPromise: new Promise<never>(() => {}), cleanup: () => {} };
+    gpuCleanup = gpuMonitor.cleanup;
+
+    const inputFeatures = await extractInputFeatures(processor, audio, logger.push);
+
+    let provisional = '';
+    let streamer: WhisperTextStreamer | undefined;
+    try {
+      streamer = new WhisperTextStreamer(tokenizer, {
+        time_precision: timePrecision,
+        skip_prompt: true,
+        skip_special_tokens: true,
+        callback_function: (piece: string) => {
+          if (!piece) return;
+          provisional += piece;
+          self.postMessage({
+            type: 'translate-chunk-progress',
+            id,
+            provisionalText: provisional.trim(),
+          });
+        },
+      });
+    } catch {
+      streamer = undefined;
+    }
+
+    const generatePromise = withConsoleCapture(logger.push, () =>
+      transcriber.model.generate({
+        inputs: inputFeatures,
+        task: 'translate',
+        language: sourceLanguage,
+        return_timestamps: false,
+        num_frames: Math.floor(audio.length / hopLength),
+        max_new_tokens: 384,
+        ...(streamer ? { streamer } : {}),
+      })
+    );
+
+    let output: unknown;
+    try {
+      output =
+        effectiveBackend === 'webgpu'
+          ? await Promise.race([generatePromise, gpuMonitor.fatalPromise])
+          : await generatePromise;
+    } finally {
+      inputFeatures.dispose();
+    }
+
+    const tokenIds = extractTokenIdsFromGenerateOutput(output);
+    const decodedText = tokenizer.decode(tokenIds, { skip_special_tokens: true }).trim();
+    const processingTimeMs = Math.round(performance.now() - startedAt);
+
+    self.postMessage({
+      type: 'translate-chunk-result',
+      id,
+      text: decodedText,
+      backendUsed: effectiveBackend,
+      processingTimeMs,
+      fallbackNotice: resolved.fallbackNotice,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Error inesperado al traducir el fragmento de voz.';
+    self.postMessage({
+      type: 'translate-chunk-error',
+      id,
+      backend: currentBackend,
+      error: message,
+      canRetryWithWasm: currentBackend === 'webgpu',
+    });
+  } finally {
+    gpuCleanup?.();
+  }
+}
+
+function postBusyRejection(msg: WorkerRequest, runningAction: WorkerRequest['action']): void {
+  const busyMessage = `El motor Whisper está ocupado con otra operación (${runningAction}).`;
+  if (msg.action === 'diagnose') {
+    self.postMessage({ type: 'diagnose-error', id: msg.id, error: busyMessage });
+    return;
+  }
+  if (msg.action === 'prepare-model') {
+    self.postMessage({
+      type: 'prepare-model-error',
+      id: msg.id,
+      backend: 'wasm',
+      error: busyMessage,
+      canRetryWithWasm: false,
+    });
+    return;
+  }
+  if (msg.action === 'translate-chunk') {
+    self.postMessage({
+      type: 'translate-chunk-error',
+      id: msg.id,
+      backend: 'wasm',
+      error: busyMessage,
+      canRetryWithWasm: false,
+    });
+    return;
+  }
+  self.postMessage({
+    type: 'error',
+    id: msg.id,
+    stage: 'loading_model',
+    substageLabel: 'Sesión Whisper ocupada',
+    backend: 'wasm',
+    error: busyMessage,
+  });
+}
+
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
   if (!msg) return;
 
-  if (msg.action === 'diagnose') {
-    await handleDiagnose(msg);
+  if (activeOperation !== null) {
+    postBusyRejection(msg, activeOperation.action);
     return;
   }
 
-  if (msg.action === 'transcribe') {
-    await handleTranscribe(msg);
+  activeOperation = { id: msg.id, action: msg.action };
+  try {
+    if (msg.action === 'diagnose') {
+      await handleDiagnose(msg);
+      return;
+    }
+
+    if (msg.action === 'prepare-model') {
+      await handlePrepareModel(msg);
+      return;
+    }
+
+    if (msg.action === 'translate-chunk') {
+      await handleTranslateChunk(msg);
+      return;
+    }
+
+    if (msg.action === 'transcribe') {
+      await handleTranscribe(msg);
+    }
+  } finally {
+    activeOperation = null;
   }
 };
