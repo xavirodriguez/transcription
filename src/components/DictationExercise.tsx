@@ -3,6 +3,7 @@ import { CheckCircle2, Eye, EyeOff, Repeat, RotateCcw } from 'lucide-react';
 import type { TTSTimedSegment } from '../types/tts';
 import { evaluateFrenchDictation, type DictationEvaluationResult } from '../utils/frenchDictation';
 import { formatTimestampShort } from '../utils/formatters';
+import { M3Button, M3Surface } from './ui/m3';
 
 interface DictationExerciseProps {
   takeId: string;
@@ -43,38 +44,36 @@ export function DictationExercise({
   }, [checkedAttempt, referenceText]);
 
   return (
-    <div className="mt-3 space-y-3">
-      <div className="flex flex-wrap items-center justify-end gap-3 text-xs text-[#52525B]">
+    <div className="mt-2 space-y-3">
+      <div className="flex flex-wrap items-center justify-end gap-3 text-xs text-md-on-surface-variant">
+        <label className="inline-flex cursor-pointer items-center gap-1.5">
+          <input
+            type="checkbox"
+            checked={hideEditorText}
+            onChange={(e) => onToggleHideEditorText(e.target.checked)}
+            className="h-3.5 w-3.5 rounded border-md-outline accent-md-primary"
+          />
+          <span>Ocultar editor</span>
+        </label>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[#3F3F46]">
-            <input
-              type="checkbox"
-              checked={hideEditorText}
-              onChange={(e) => onToggleHideEditorText(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-[#D4D4CE] accent-[#1D4ED8]"
-            />
-            <span>Ocultar editor superior</span>
-          </label>
-
-          <button
-            type="button"
-            onClick={() => setShowSolution((prev) => !prev)}
-            className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline whitespace-nowrap shrink-0"
-          >
-            {showSolution ? (
-              <>
-                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Ocultar solución</span>
-              </>
-            ) : (
-              <>
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Revelar solución</span>
-              </>
-            )}
-          </button>
-        </div>
+        <M3Button
+          variant="text"
+          size="sm"
+          onClick={() => setShowSolution((prev) => !prev)}
+          className="text-md-primary"
+        >
+          {showSolution ? (
+            <>
+              <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Ocultar solución</span>
+            </>
+          ) : (
+            <>
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Ver solución</span>
+            </>
+          )}
+        </M3Button>
       </div>
 
       {segments.length > 0 && (
@@ -85,29 +84,28 @@ export function DictationExercise({
             return (
               <div
                 key={seg.index}
-                className={`inline-flex items-center overflow-hidden rounded-md border text-xs ${
+                className={`inline-flex items-center overflow-hidden rounded-full border text-xs ${
                   isActive
-                    ? 'border-[#1D4ED8] bg-[#1D4ED8]/[0.06]'
-                    : 'border-[#E5E4DF] bg-[#FAF9F6]'
+                    ? 'border-md-primary/40 bg-md-primary-container'
+                    : 'border-md-outline-variant bg-md-surface-container-low'
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => onSeekSegment(seg.index, seg.startSec)}
-                  title={`Escuchar fragmento ${seg.index + 1}`}
-                  className="px-2 py-1 font-mono tabular-nums text-[#18181B] hover:bg-[#F0EFEA] whitespace-nowrap"
+                  className="px-2.5 py-1 font-mono text-[11px] tabular-nums text-md-on-surface hover:bg-md-surface-container"
                 >
-                  Frag. {seg.index + 1} ({formatTimestampShort(seg.startSec)})
+                  {formatTimestampShort(seg.startSec)}
                 </button>
                 <button
                   type="button"
                   onClick={() => onToggleLoopSegment(seg.index, seg.startSec)}
-                  aria-label={`Repetir en bucle fragmento ${seg.index + 1}`}
+                  aria-label={`Repetir fragmento ${seg.index + 1}`}
                   aria-pressed={isLooped}
                   className={`border-l px-2 py-1 transition-colors ${
                     isLooped
-                      ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                      : 'border-[#E5E4DF] text-[#52525B] hover:bg-[#F0EFEA] hover:text-[#18181B]'
+                      ? 'border-md-primary bg-md-primary text-md-on-primary'
+                      : 'border-md-outline-variant text-md-on-surface-variant hover:bg-md-surface-container hover:text-md-on-surface'
                   }`}
                 >
                   <Repeat className="h-3 w-3" aria-hidden="true" />
@@ -126,57 +124,53 @@ export function DictationExercise({
         value={attempt}
         onChange={(e) => setAttempt(e.target.value)}
         placeholder="Écrivez ici ce que vous entendez en français…"
-        className="w-full resize-y rounded-lg border border-[#D4D4CE] bg-[#FAF9F6]/70 p-3 text-sm leading-relaxed text-[#18181B] placeholder:text-[#A1A1AA] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+        className="w-full resize-y rounded-[var(--radius-md-md)] border border-md-outline-variant bg-md-surface-container-low/60 p-3 text-sm leading-relaxed text-md-on-surface placeholder:text-md-on-surface-variant/55 focus:border-md-primary focus:bg-md-surface-container-lowest focus:outline-none"
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
+          <M3Button
+            variant="filled"
+            size="sm"
             disabled={!attempt.trim()}
             onClick={() => setCheckedAttempt(attempt)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-[#E4E4E7] disabled:text-[#71717A] whitespace-nowrap shrink-0"
           >
             <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Comprobar dictado</span>
-          </button>
+            <span>Comprobar</span>
+          </M3Button>
 
           {(attempt.length > 0 || checkedAttempt !== null) && (
-            <button
-              type="button"
+            <M3Button
+              variant="outlined"
+              size="sm"
               onClick={() => {
                 setAttempt('');
                 setCheckedAttempt(null);
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#52525B] hover:bg-[#F0EFEA] hover:text-[#18181B] whitespace-nowrap shrink-0"
             >
               <RotateCcw className="h-3 w-3" aria-hidden="true" />
-              <span>Limpiar respuesta</span>
-            </button>
+              <span>Limpiar</span>
+            </M3Button>
           )}
         </div>
 
         {evaluation && (
-          <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs tabular-nums text-[#52525B]">
-            <span className="font-semibold text-[#1D4ED8]">
-              Precisión: {evaluation.accuracyPercent}%
-            </span>
+          <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums text-md-on-surface-variant">
+            <span className="font-semibold text-md-primary">{evaluation.accuracyPercent}%</span>
             <span aria-hidden="true">·</span>
             <span>
-              {evaluation.exactMatches}/{evaluation.totalReferenceWords} exactas
+              {evaluation.exactMatches}/{evaluation.totalReferenceWords}
             </span>
             {evaluation.accentMismatches > 0 && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#92400E]">
-                  {evaluation.accentMismatches} tildes/apóstrofos
-                </span>
+                <span className="text-md-tertiary">{evaluation.accentMismatches} tildes</span>
               </>
             )}
             {evaluation.missingOrWrong > 0 && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#991B1B]">{evaluation.missingOrWrong} por corregir</span>
+                <span className="text-md-error">{evaluation.missingOrWrong} errores</span>
               </>
             )}
           </div>
@@ -184,18 +178,12 @@ export function DictationExercise({
       </div>
 
       {evaluation && evaluation.items.length > 0 && (
-        <div
-          aria-label="Corrección del dictado"
-          className="rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] p-3.5 text-sm leading-loose"
-        >
-          <p className="mb-2 text-xs font-medium text-[#52525B]">
-            Comparación palabra por palabra (azul: exacto · ámbar: tilde/grafía · rojo: faltante o distinto)
-          </p>
+        <M3Surface tone="low" className="p-3.5 text-sm leading-loose">
           <div lang="fr" className="flex flex-wrap gap-x-1.5 gap-y-1">
             {evaluation.items.map((item, idx) => {
               if (item.status === 'correct') {
                 return (
-                  <span key={idx} className="text-[#18181B]">
+                  <span key={idx} className="text-md-on-surface">
                     {item.expected}
                   </span>
                 );
@@ -204,18 +192,20 @@ export function DictationExercise({
                 return (
                   <span
                     key={idx}
-                    title={`Escribiste «${item.actual}»`}
-                    className="rounded bg-[#FEF3C7] px-1 text-[#92400E]"
+                    className="rounded-[var(--radius-md-xs)] bg-md-tertiary-container px-1 text-md-on-tertiary-container"
                   >
-                    <span className="line-through opacity-75">{item.actual}</span>{' '}
+                    <span className="line-through opacity-70">{item.actual}</span>{' '}
                     <span className="font-medium">{item.expected}</span>
                   </span>
                 );
               }
               if (item.status === 'wrong') {
                 return (
-                  <span key={idx} className="rounded bg-[#FEE2E2] px-1 text-[#991B1B]">
-                    <span className="line-through opacity-75">{item.actual}</span>{' '}
+                  <span
+                    key={idx}
+                    className="rounded-[var(--radius-md-xs)] bg-md-error-container px-1 text-md-on-error-container"
+                  >
+                    <span className="line-through opacity-70">{item.actual}</span>{' '}
                     <span className="font-medium">{item.expected}</span>
                   </span>
                 );
@@ -224,7 +214,7 @@ export function DictationExercise({
                 return (
                   <span
                     key={idx}
-                    className="rounded border border-dashed border-[#FCA5A5] bg-[#FEF2F2] px-1 font-medium text-[#991B1B]"
+                    className="rounded-[var(--radius-md-xs)] border border-dashed border-md-error/50 bg-md-error-container px-1 font-medium text-md-on-error-container"
                   >
                     {item.expected}
                   </span>
@@ -233,23 +223,22 @@ export function DictationExercise({
               return (
                 <span
                   key={idx}
-                  className="rounded bg-[#F4F3EE] px-1 text-[#71717A] line-through"
+                  className="rounded-[var(--radius-md-xs)] bg-md-surface-container-high px-1 text-md-on-surface-variant line-through"
                 >
                   {item.actual}
                 </span>
               );
             })}
           </div>
-        </div>
+        </M3Surface>
       )}
 
       {showSolution && (
-        <div className="rounded-lg border border-[#E5E4DF] bg-white p-3.5">
-          <p className="text-xs font-medium text-[#52525B]">Texto original de referencia</p>
-          <p lang="fr" className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-[#18181B]">
+        <M3Surface tone="lowest" className="p-3.5">
+          <p lang="fr" className="whitespace-pre-wrap text-sm leading-relaxed text-md-on-surface">
             {referenceText}
           </p>
-        </div>
+        </M3Surface>
       )}
     </div>
   );

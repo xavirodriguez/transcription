@@ -782,7 +782,7 @@ export function TTSWorkspace({
   };
 
   return (
-    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[320px_1fr]">
+    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[328px_1fr]">
       <TTSConfigPanel
         selectedProfileId={selectedProfileId}
         selectedProfile={selectedProfile}

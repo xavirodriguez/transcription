@@ -1,17 +1,75 @@
 @import "tailwindcss";
 
 @theme {
+  /* Tipografía editorial preservada */
   --font-display: "Fraunces", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Material Design 3 — Color roles (tema claro cálido editorial + cobalto) */
+  --color-md-surface: #faf8f4;
+  --color-md-surface-dim: #eceae3;
+  --color-md-surface-bright: #fffefc;
+  --color-md-surface-container-lowest: #ffffff;
+  --color-md-surface-container-low: #f4f2ec;
+  --color-md-surface-container: #eeebe4;
+  --color-md-surface-container-high: #e8e4dc;
+  --color-md-surface-container-highest: #e1dcd3;
+
+  --color-md-on-surface: #1b1b18;
+  --color-md-on-surface-variant: #55544e;
+  --color-md-outline: #7a7972;
+  --color-md-outline-variant: #dcd8cf;
+
+  --color-md-primary: #1e4eb8;
+  --color-md-on-primary: #ffffff;
+  --color-md-primary-container: #dce6fa;
+  --color-md-on-primary-container: #0e2b6b;
+
+  --color-md-secondary: #545e70;
+  --color-md-on-secondary: #ffffff;
+  --color-md-secondary-container: #e2e7f0;
+  --color-md-on-secondary-container: #263041;
+
+  --color-md-tertiary: #8a5300;
+  --color-md-on-tertiary: #ffffff;
+  --color-md-tertiary-container: #fce8c5;
+  --color-md-on-tertiary-container: #4a2b00;
+
+  --color-md-error: #b3261e;
+  --color-md-on-error: #ffffff;
+  --color-md-error-container: #f9dedc;
+  --color-md-on-error-container: #410e0b;
+
+  --color-md-success: #1b6b3a;
+  --color-md-success-container: #d8f1e0;
+  --color-md-on-success-container: #0d3b1e;
+
+  /* Material Design 3 — Shape scale */
+  --radius-md-xs: 4px;
+  --radius-md-sm: 8px;
+  --radius-md-md: 12px;
+  --radius-md-lg: 16px;
+  --radius-md-xl: 24px;
+  --radius-md-full: 9999px;
+
+  /* Material Design 3 — Elevation shadows (sobrias, solo capas flotantes) */
+  --shadow-md-1: 0 1px 2px 0 rgb(27 27 24 / 0.06), 0 1px 3px 1px rgb(27 27 24 / 0.04);
+  --shadow-md-2: 0 1px 2px 0 rgb(27 27 24 / 0.08), 0 2px 6px 2px rgb(27 27 24 / 0.06);
+  --shadow-md-3: 0 4px 12px 2px rgb(27 27 24 / 0.1), 0 2px 4px 0 rgb(27 27 24 / 0.06);
+
+  /* Material Design 3 — Motion */
+  --ease-md-standard: cubic-bezier(0.2, 0, 0, 1);
+  --duration-md-short: 150ms;
+  --duration-md-medium: 220ms;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
-    background-color: #FAF9F6;
-    color: #18181B;
+    background-color: var(--color-md-surface);
+    color: var(--color-md-on-surface);
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -19,6 +77,20 @@
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
     overflow-x: clip;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea,
+  summary {
+    transition-timing-function: var(--ease-md-standard);
+  }
+
+  :where(button, a, select, input, textarea, summary):focus-visible {
+    outline: 2px solid var(--color-md-primary);
+    outline-offset: 2px;
   }
 
   .tabular-nums {

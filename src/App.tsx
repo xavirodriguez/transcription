@@ -4,9 +4,10 @@ import { ConfigurationPanel } from './components/ConfigurationPanel';
 import { LiveTranslationStudio } from './components/LiveTranslationStudio';
 import { MediaDropzone } from './components/MediaDropzone';
 import { ProcessingStatus } from './components/ProcessingStatus';
-import { TopBar } from './components/TopBar';
+import { TopBar, type WorkspaceTab } from './components/TopBar';
 import { TranscriptStudio } from './components/TranscriptStudio';
 import { TTSWorkspace } from './components/TTSWorkspace';
+import { M3Banner, M3Button } from './components/ui/m3';
 import {
   clearUserModelOverride,
   detectDeviceCapabilities,
@@ -52,8 +53,6 @@ const INITIAL_PROGRESS: ProgressSnapshot = {
   pcmStats: null,
   diagnosticLogs: [],
 };
-
-type WorkspaceTab = 'stt' | 'live' | 'tts';
 
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -337,8 +336,10 @@ export default function App() {
     }
   };
 
+  const showStatusRow = !isOnline || (swState.needRefresh && !deferSwReload);
+
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-[#18181B] pb-safe">
+    <div className="min-h-screen bg-md-surface text-md-on-surface pb-safe">
       <input
         ref={fileInputRef}
         type="file"
@@ -348,77 +349,39 @@ export default function App() {
         aria-label="Seleccionar archivo MP3 o MP4"
       />
 
-      <TopBar onPickFileClick={triggerFilePicker} isProcessing={isProcessing || isLiveActive} />
+      <TopBar
+        activeTab={activeTab}
+        onChangeTab={setActiveTab}
+        onPickFileClick={triggerFilePicker}
+        isProcessing={isProcessing || isLiveActive}
+      />
 
-      <main className="mx-auto max-w-[1120px] px-4 py-6 sm:px-6 sm:py-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div
-            role="tablist"
-            aria-label="Módulo"
-            className="grid w-full grid-cols-3 gap-1 rounded-lg border border-[#E5E4DF] bg-[#F2F1EC] p-1 sm:inline-flex sm:w-auto shrink-0"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'stt'}
-              onClick={() => setActiveTab('stt')}
-              className={`min-h-[40px] rounded-md px-3 py-1.5 text-center text-xs font-medium transition-colors sm:min-h-[34px] sm:px-4 whitespace-nowrap shrink-0 ${
-                activeTab === 'stt'
-                  ? 'bg-white text-[#18181B] shadow-xs'
-                  : 'text-[#52525B] hover:text-[#18181B]'
-              }`}
-            >
-              Transcribir
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'live'}
-              onClick={() => setActiveTab('live')}
-              className={`min-h-[40px] rounded-md px-3 py-1.5 text-center text-xs font-medium transition-colors sm:min-h-[34px] sm:px-4 whitespace-nowrap shrink-0 ${
-                activeTab === 'live'
-                  ? 'bg-white text-[#18181B] shadow-xs'
-                  : 'text-[#52525B] hover:text-[#18181B]'
-              }`}
-            >
-              En directo
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'tts'}
-              onClick={() => setActiveTab('tts')}
-              className={`min-h-[40px] rounded-md px-3 py-1.5 text-center text-xs font-medium transition-colors sm:min-h-[34px] sm:px-4 whitespace-nowrap shrink-0 ${
-                activeTab === 'tts'
-                  ? 'bg-white text-[#18181B] shadow-xs'
-                  : 'text-[#52525B] hover:text-[#18181B]'
-              }`}
-            >
-              Voz (FR)
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2 empty:hidden">
+      <main className="mx-auto max-w-[1160px] px-4 py-5 sm:px-6 sm:py-7">
+        {showStatusRow && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
             {!isOnline && (
-              <span className="text-xs font-medium text-[#92400E]">Sin conexión</span>
+              <M3Banner tone="warning" className="py-1.5">
+                Sin conexión
+              </M3Banner>
             )}
             {swState.needRefresh && !deferSwReload && (
-              <button
-                type="button"
+              <M3Button
+                variant="tonal"
+                size="sm"
                 onClick={() => void applyServiceWorkerUpdate()}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3 py-1 text-xs font-medium text-white hover:bg-[#1E40AF] whitespace-nowrap shrink-0"
+                className="ml-auto"
               >
-                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Actualizar</span>
-              </button>
+              </M3Button>
             )}
           </div>
-        </div>
+        )}
 
         <div
           className={
             activeTab === 'stt'
-              ? 'mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-[320px_1fr]'
+              ? 'grid grid-cols-1 items-start gap-5 lg:grid-cols-[328px_1fr]'
               : 'hidden'
           }
         >
@@ -469,7 +432,7 @@ export default function App() {
           />
         </div>
 
-        <div className={activeTab === 'live' ? 'mt-5' : 'hidden'}>
+        <div className={activeTab === 'live' ? '' : 'hidden'}>
           <LiveTranslationStudio
             webgpuAvailable={webgpuAvailable}
             isActiveTab={activeTab === 'live'}
@@ -479,14 +442,12 @@ export default function App() {
         </div>
 
         {activeTab === 'tts' && (
-          <div className="mt-5">
-            <TTSWorkspace
-              webgpuAvailable={webgpuAvailable}
-              incomingTextRequest={incomingTtsRequest}
-              isMobile={deviceRecommendation.isMobile}
-              onBusyChange={setIsTtsBusy}
-            />
-          </div>
+          <TTSWorkspace
+            webgpuAvailable={webgpuAvailable}
+            incomingTextRequest={incomingTtsRequest}
+            isMobile={deviceRecommendation.isMobile}
+            onBusyChange={setIsTtsBusy}
+          />
         )}
       </main>
     </div>

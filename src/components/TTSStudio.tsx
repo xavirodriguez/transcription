@@ -19,6 +19,7 @@ import {
 import { segmentTextDeterministically } from '../utils/textSegmentation';
 import { AudioExportPanel } from './AudioExportPanel';
 import { DictationExercise } from './DictationExercise';
+import { M3Banner, M3Button, M3SegmentedButtons } from './ui/m3';
 
 interface TTSStudioProps {
   text: string;
@@ -212,7 +213,7 @@ export function TTSStudio({
   return (
     <section
       aria-label="Texto a voz"
-      className="min-w-0 flex flex-col rounded-xl border border-[#E5E4DF] bg-white"
+      className="min-w-0 flex flex-col rounded-[var(--radius-md-lg)] border border-md-outline-variant/80 bg-md-surface-container-lowest"
     >
       <input
         ref={fileInputRef}
@@ -223,60 +224,59 @@ export function TTSStudio({
         aria-label="Importar archivo de texto"
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E4DF] px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-md-outline-variant/60 px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-center gap-1.5">
-          {TTS_STUDY_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              disabled={isBusy}
-              onClick={() => onSelectPreset(preset.text)}
-              className={`min-h-[32px] rounded-md border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
-                text.trim() === preset.text.trim()
-                  ? 'border-[#1D4ED8] bg-[#1D4ED8]/[0.06] text-[#1D4ED8]'
-                  : 'border-[#E5E4DF] bg-[#FAF9F6] text-[#18181B] hover:bg-[#F0EFEA]'
-              }`}
-            >
-              {preset.label}
-            </button>
-          ))}
+          {TTS_STUDY_PRESETS.map((preset) => {
+            const selected = text.trim() === preset.text.trim();
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                disabled={isBusy}
+                onClick={() => onSelectPreset(preset.text)}
+                className={`min-h-[32px] rounded-full border px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                  selected
+                    ? 'border-md-primary/30 bg-md-primary-container text-md-on-primary-container'
+                    : 'border-md-outline-variant bg-transparent text-md-on-surface-variant hover:bg-md-surface-container hover:text-md-on-surface'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
+          <M3Button
+            variant="outlined"
+            size="sm"
             disabled={isBusy}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-[#E5E4DF] bg-[#FAF9F6] px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F0EFEA] disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <FileUp className="h-3 w-3" aria-hidden="true" />
             <span>TXT</span>
-          </button>
+          </M3Button>
           {text.length > 0 && (
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={onClearText}
-              className="min-h-[32px] rounded-md px-2 py-1 text-xs font-medium text-[#71717A] hover:text-[#18181B] disabled:opacity-50 whitespace-nowrap shrink-0"
-            >
+            <M3Button variant="text" size="sm" disabled={isBusy} onClick={onClearText}>
               Limpiar
-            </button>
+            </M3Button>
           )}
         </div>
       </div>
 
       <div className="p-4 sm:p-5">
         {maskEditor ? (
-          <div className="flex min-h-[140px] flex-col items-center justify-center rounded-lg border border-dashed border-[#D4D4CE] bg-[#FAF9F6] px-4 py-6 text-center">
-            <p className="text-xs font-medium text-[#52525B]">Texto oculto (dictado)</p>
-            <button
-              type="button"
+          <div className="flex min-h-[144px] flex-col items-center justify-center rounded-[var(--radius-md-md)] border border-dashed border-md-outline/50 bg-md-surface-container-low px-4 py-6 text-center">
+            <p className="text-xs font-medium text-md-on-surface-variant">Texto oculto (dictado)</p>
+            <M3Button
+              variant="outlined"
+              size="sm"
+              className="mt-3 bg-md-surface-container-lowest"
               onClick={() => setHideEditorInDictation(false)}
-              className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-[#D4D4CE] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F0EFEA]"
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Mostrar</span>
-            </button>
+            </M3Button>
           </div>
         ) : (
           <textarea
@@ -287,40 +287,39 @@ export function TTSStudio({
             rows={6}
             spellCheck={false}
             placeholder="Escribe o pega texto en francés…"
-            className="w-full resize-y rounded-lg border border-[#E5E4DF] bg-[#FAF9F6]/60 p-3.5 text-[15px] leading-[1.7] text-[#18181B] placeholder:text-[#A1A1AA] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+            className="w-full resize-y rounded-[var(--radius-md-md)] border border-md-outline-variant bg-md-surface-container-low/60 p-3.5 text-[15px] leading-[1.75] text-md-on-surface placeholder:text-md-on-surface-variant/55 focus:border-md-primary focus:bg-md-surface-container-lowest focus:outline-none"
           />
         )}
 
-        <div className="mt-2 flex items-center justify-end font-mono text-[11px] tabular-nums text-[#71717A]">
-          <span className={stats.isOverLimit ? 'font-semibold text-[#DC2626]' : ''}>
+        <div className="mt-2 flex items-center justify-end font-mono text-[11px] tabular-nums text-md-on-surface-variant">
+          <span className={stats.isOverLimit ? 'font-semibold text-md-error' : ''}>
             {stats.chars} / {TTS_MAX_LONG_CHARS}
           </span>
         </div>
 
         {errorState && (
-          <div
-            role="alert"
-            className="mt-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#991B1B]"
-          >
+          <M3Banner tone="error" role="alert" className="mt-3 p-3">
             <p className="font-medium">{errorState.message}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {(errorState.code === 'CACHE_CORRUPTED' || errorState.code === 'DOWNLOAD_FAILED') && (
-                <button
-                  type="button"
+                <M3Button
+                  variant="outlined"
+                  size="sm"
                   onClick={onRecoverClearCurrentEngineCache}
-                  className="rounded-md border border-[#FCA5A5] bg-white px-2.5 py-1 font-medium hover:bg-[#FEE2E2]"
+                  className="border-md-error/30 bg-md-surface-container-lowest text-md-error"
                 >
                   Limpiar caché
-                </button>
+                </M3Button>
               )}
               {errorState.code === 'WEBGPU_UNAVAILABLE' && (
-                <button
-                  type="button"
+                <M3Button
+                  variant="outlined"
+                  size="sm"
                   onClick={() => onRecoverSwitchProfile('kokoro-wasm-q8')}
-                  className="rounded-md border border-[#FCA5A5] bg-white px-2.5 py-1 font-medium hover:bg-[#FEE2E2]"
+                  className="border-md-error/30 bg-md-surface-container-lowest text-md-error"
                 >
                   Usar Kokoro q8
-                </button>
+                </M3Button>
               )}
               {(errorState.code === 'OUT_OF_MEMORY' ||
                 errorState.code === 'OFFLINE_MODEL_MISSING' ||
@@ -328,52 +327,54 @@ export function TTSStudio({
                 errorState.code === 'PHONEMIZATION_FAILED') && (
                 <>
                   {errorState.code === 'OUT_OF_MEMORY' && (
-                    <button
-                      type="button"
+                    <M3Button
+                      variant="outlined"
+                      size="sm"
                       onClick={onRecoverDisposeMemory}
-                      className="rounded-md border border-[#FCA5A5] bg-white px-2.5 py-1 font-medium hover:bg-[#FEE2E2]"
+                      className="border-md-error/30 bg-md-surface-container-lowest text-md-error"
                     >
                       Liberar memoria
-                    </button>
+                    </M3Button>
                   )}
-                  <button
-                    type="button"
+                  <M3Button
+                    variant="outlined"
+                    size="sm"
                     onClick={() => onRecoverSwitchProfile('piper-wasm-siwis')}
-                    className="rounded-md border border-[#FCA5A5] bg-white px-2.5 py-1 font-medium hover:bg-[#FEE2E2]"
+                    className="border-md-error/30 bg-md-surface-container-lowest text-md-error"
                   >
                     Usar Piper
-                  </button>
+                  </M3Button>
                 </>
               )}
             </div>
-          </div>
+          </M3Banner>
         )}
       </div>
 
       {currentTake && (
-        <div className="space-y-4 border-t border-[#E5E4DF] p-4 sm:p-5">
+        <div className="space-y-4 border-t border-md-outline-variant/60 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-xs tabular-nums text-[#52525B]">
+            <span className="font-mono text-xs tabular-nums text-md-on-surface-variant">
               {currentTake.profileLabel} · {currentTake.durationSeconds.toFixed(1)} s
             </span>
 
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
+              <M3Button
+                variant="outlined"
+                size="sm"
                 disabled={!currentTake.segments?.length}
                 onClick={() => handleDownloadSubtitles(currentTake, 'srt')}
-                className="min-h-[32px] rounded-md border border-[#E5E4DF] bg-[#FAF9F6] px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F0EFEA] disabled:opacity-40"
               >
                 SRT
-              </button>
-              <button
-                type="button"
+              </M3Button>
+              <M3Button
+                variant="outlined"
+                size="sm"
                 disabled={!currentTake.segments?.length}
                 onClick={() => handleDownloadSubtitles(currentTake, 'vtt')}
-                className="min-h-[32px] rounded-md border border-[#E5E4DF] bg-[#FAF9F6] px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F0EFEA] disabled:opacity-40"
               >
                 VTT
-              </button>
+              </M3Button>
             </div>
           </div>
 
@@ -387,65 +388,43 @@ export function TTSStudio({
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="inline-flex items-center gap-1 rounded-lg bg-[#F4F3EE] p-1">
-              {PLAYBACK_RATES.map((rate) => (
-                <button
-                  key={rate}
-                  type="button"
-                  onClick={() => setPlaybackRate(rate)}
-                  className={`rounded-md px-2 py-0.5 font-mono text-xs tabular-nums transition-colors ${
-                    playbackRate === rate
-                      ? 'bg-white font-medium text-[#18181B] shadow-xs'
-                      : 'text-[#52525B] hover:text-[#18181B]'
-                  }`}
-                >
-                  {rate.toFixed(2).replace(/\.00$/, '')}x
-                </button>
-              ))}
-            </div>
+            <M3SegmentedButtons
+              ariaLabel="Velocidad de reproducción"
+              value={playbackRate}
+              onChange={setPlaybackRate}
+              options={PLAYBACK_RATES.map((rate) => ({
+                value: rate,
+                label: `${rate.toFixed(2).replace(/\.00$/, '')}x`,
+              }))}
+            />
 
-            <div className="inline-flex items-center gap-1 rounded-lg bg-[#F4F3EE] p-1">
-              <button
-                type="button"
-                onClick={() => setStudyMode('reading')}
-                className={`rounded-md px-2.5 py-0.5 text-xs font-medium transition-colors ${
-                  studyMode === 'reading'
-                    ? 'bg-white text-[#18181B] shadow-xs'
-                    : 'text-[#52525B] hover:text-[#18181B]'
-                }`}
-              >
-                Lectura
-              </button>
-              <button
-                type="button"
-                onClick={() => setStudyMode('dictation')}
-                className={`rounded-md px-2.5 py-0.5 text-xs font-medium transition-colors ${
-                  studyMode === 'dictation'
-                    ? 'bg-white text-[#18181B] shadow-xs'
-                    : 'text-[#52525B] hover:text-[#18181B]'
-                }`}
-              >
-                Dictado
-              </button>
-            </div>
+            <M3SegmentedButtons
+              ariaLabel="Modo de estudio"
+              value={studyMode}
+              onChange={setStudyMode}
+              options={[
+                { value: 'reading', label: 'Lectura' },
+                { value: 'dictation', label: 'Dictado' },
+              ]}
+            />
           </div>
 
           {studyMode === 'reading' && currentTake.segments && currentTake.segments.length > 0 && (
-            <div className="max-h-60 divide-y divide-[#F0EFEA] overflow-y-auto rounded-lg border border-[#E5E4DF]">
+            <div className="max-h-60 divide-y divide-md-outline-variant/50 overflow-y-auto rounded-[var(--radius-md-md)] border border-md-outline-variant/70">
               {currentTake.segments.map((seg) => {
                 const isActive = activeSegmentIndex === seg.index;
                 const isLooped = loopSegmentIndex === seg.index;
                 return (
                   <div
                     key={seg.index}
-                    className={`flex flex-wrap items-start justify-between gap-2.5 px-3 py-2.5 ${
-                      isActive ? 'bg-[#1D4ED8]/[0.05]' : 'bg-white'
+                    className={`flex flex-wrap items-start justify-between gap-2.5 px-3.5 py-2.5 transition-colors ${
+                      isActive ? 'bg-md-primary-container/50' : 'bg-md-surface-container-lowest'
                     }`}
                   >
                     <button
                       type="button"
                       onClick={() => handleSeekSegment(seg.index, seg.startSec)}
-                      className="shrink-0 rounded-md border border-[#E5E4DF] bg-[#FAF9F6] px-2 py-0.5 font-mono text-[11px] tabular-nums text-[#1D4ED8] hover:border-[#1D4ED8] whitespace-nowrap"
+                      className="shrink-0 rounded-full bg-md-secondary-container px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-md-on-secondary-container hover:bg-md-primary-container hover:text-md-on-primary-container whitespace-nowrap"
                     >
                       {formatTimestampShort(seg.startSec)}
                     </button>
@@ -453,7 +432,7 @@ export function TTSStudio({
                     <p
                       lang="fr"
                       className={`min-w-0 flex-1 text-sm leading-relaxed ${
-                        isActive ? 'font-medium text-[#18181B]' : 'text-[#3F3F46]'
+                        isActive ? 'font-medium text-md-on-surface' : 'text-md-on-surface-variant'
                       }`}
                     >
                       {seg.text}
@@ -464,10 +443,10 @@ export function TTSStudio({
                       onClick={() => handleToggleLoopSegment(seg.index, seg.startSec)}
                       aria-pressed={isLooped}
                       aria-label={isLooped ? 'Detener repetición' : 'Repetir fragmento'}
-                      className={`inline-flex items-center rounded-md border p-1.5 transition-colors shrink-0 ${
+                      className={`inline-flex items-center rounded-full border p-1.5 transition-colors shrink-0 ${
                         isLooped
-                          ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                          : 'border-[#E5E4DF] bg-[#FAF9F6] text-[#52525B] hover:text-[#18181B]'
+                          ? 'border-md-primary bg-md-primary text-md-on-primary'
+                          : 'border-md-outline-variant bg-md-surface-container-low text-md-on-surface-variant hover:bg-md-surface-container hover:text-md-on-surface'
                       }`}
                     >
                       <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
@@ -514,19 +493,17 @@ export function TTSStudio({
       )}
 
       {history.length > 0 && (
-        <div className="border-t border-[#E5E4DF] px-4 py-3.5 sm:px-5">
+        <div className="border-t border-md-outline-variant/60 px-4 py-3.5 sm:px-5">
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-medium text-[#52525B]">Historial ({history.length})</span>
-            <button
-              type="button"
-              onClick={onClearHistory}
-              className="text-[#71717A] hover:text-[#18181B] hover:underline"
-            >
+            <span className="font-medium text-md-on-surface-variant">
+              Historial ({history.length})
+            </span>
+            <M3Button variant="text" size="sm" onClick={onClearHistory} className="-mr-2 px-2">
               Vaciar
-            </button>
+            </M3Button>
           </div>
 
-          <ul className="mt-2 divide-y divide-[#F0EFEA]">
+          <ul className="mt-1.5 divide-y divide-md-outline-variant/45">
             {history.map((item) => {
               const isSelected = currentTake?.id === item.id;
               const isRowExporting = isExportActive && exportState.activeTakeId === item.id;
@@ -534,7 +511,7 @@ export function TTSStudio({
               return (
                 <li
                   key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2"
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                 >
                   <button
                     type="button"
@@ -543,12 +520,12 @@ export function TTSStudio({
                   >
                     <p
                       className={`truncate text-sm ${
-                        isSelected ? 'font-medium text-[#1D4ED8]' : 'text-[#18181B]'
+                        isSelected ? 'font-medium text-md-primary' : 'text-md-on-surface'
                       }`}
                     >
                       {item.text}
                     </p>
-                    <p className="font-mono text-[11px] tabular-nums text-[#71717A]">
+                    <p className="font-mono text-[11px] tabular-nums text-md-on-surface-variant">
                       {item.durationSeconds.toFixed(1)} s · {formatBytes(item.wavSizeBytes)}
                     </p>
                   </button>
@@ -558,14 +535,14 @@ export function TTSStudio({
                       type="button"
                       onClick={() => onSelectTake(item)}
                       aria-label="Cargar toma"
-                      className="rounded-md border border-[#E5E4DF] bg-[#FAF9F6] p-1.5 text-[#18181B] hover:bg-[#F0EFEA]"
+                      className="rounded-full border border-md-outline-variant bg-md-surface-container-low p-1.5 text-md-on-surface hover:bg-md-surface-container"
                     >
                       <Play className="h-3 w-3" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
                       onClick={() => onDownloadTakeWav(item)}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#E5E4DF] bg-[#FAF9F6] px-2 py-1 text-[11px] font-medium text-[#18181B] hover:bg-[#F0EFEA]"
+                      className="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-md-outline-variant bg-md-surface-container-low px-2.5 py-0.5 text-[11px] font-medium text-md-on-surface hover:bg-md-surface-container"
                     >
                       <Download className="h-3 w-3" aria-hidden="true" />
                       <span>WAV</span>
@@ -574,7 +551,7 @@ export function TTSStudio({
                       <button
                         type="button"
                         onClick={onCancelMp3}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#FCA5A5] bg-[#FEF2F2] px-2 py-1 text-[11px] font-medium text-[#991B1B]"
+                        className="inline-flex min-h-[30px] items-center gap-1 rounded-full bg-md-error-container px-2.5 py-0.5 text-[11px] font-medium text-md-on-error-container"
                       >
                         <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                         <Square className="h-2.5 w-2.5" aria-hidden="true" />
@@ -584,7 +561,7 @@ export function TTSStudio({
                         type="button"
                         disabled={isExportActive || isBusy}
                         onClick={() => onExportOrDownloadMp3(item)}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#E5E4DF] bg-[#FAF9F6] px-2 py-1 text-[11px] font-medium text-[#18181B] hover:bg-[#F0EFEA] disabled:opacity-45"
+                        className="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-md-outline-variant bg-md-surface-container-low px-2.5 py-0.5 text-[11px] font-medium text-md-on-surface hover:bg-md-surface-container disabled:opacity-45"
                       >
                         <Download className="h-3 w-3" aria-hidden="true" />
                         <span>MP3</span>
@@ -594,7 +571,7 @@ export function TTSStudio({
                       type="button"
                       aria-label="Eliminar toma"
                       onClick={() => onDeleteTake(item.id)}
-                      className="rounded-md p-1.5 text-[#71717A] hover:bg-[#F4F3EE] hover:text-[#991B1B]"
+                      className="rounded-full p-1.5 text-md-on-surface-variant hover:bg-md-surface-container hover:text-md-error"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
