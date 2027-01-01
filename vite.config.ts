@@ -11,7 +11,7 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: [
           'icon.svg',
           'apple-touch-icon.png',
@@ -24,10 +24,12 @@ export default defineConfig(() => {
           name: 'Escriba Local',
           short_name: 'EscribaLocal',
           description:
-            'Estudio local en el navegador para transcribir MP3/MP4 con Whisper ONNX y sintetizar voz en francés con Kokoro, Piper, Pocket TTS y Supertonic 3.',
+            'Estudio local en el navegador para transcribir MP3/MP4 con Whisper ONNX, traducir voz en directo y sintetizar francés sin conexión.',
           theme_color: '#FAF9F6',
           background_color: '#FAF9F6',
           display: 'standalone',
+          orientation: 'portrait-primary',
+          lang: 'es',
           start_url: '/',
           scope: '/',
           icons: [
@@ -52,9 +54,45 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 45 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,wasm,data,json,mjs}'],
+          cleanupOutdatedCaches: true,
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: [
+            '**/*.wasm',
+            '**/*.data',
+            '**/assets/ort-*.mjs',
+            '**/assets/tts.worker-*.js',
+            '**/assets/whisper.worker-*.js',
+          ],
           runtimeCaching: [
+            {
+              urlPattern: /\/assets\/(?:tts|whisper)\.worker-.*\.js$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'local-worker-bundles-cache',
+                expiration: {
+                  maxEntries: 8,
+                  maxAgeSeconds: 60 * 60 * 24 * 180,
+                },
+                cacheableResponse: {
+                  statuses: [200],
+                },
+              },
+            },
+            {
+              urlPattern: /\.(?:wasm|data)(?:\?.*)?$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'local-wasm-runtimes-cache',
+                expiration: {
+                  maxEntries: 24,
+                  maxAgeSeconds: 60 * 60 * 24 * 180,
+                },
+                cacheableResponse: {
+                  statuses: [200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/.*/i,
               handler: 'CacheFirst',
@@ -150,6 +188,20 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      ...(process.env.ENABLE_DEV_COOP_COEP === 'true'
+        ? {
+            headers: {
+              'Cross-Origin-Opener-Policy': 'same-origin',
+              'Cross-Origin-Embedder-Policy': 'credentialless',
+            },
+          }
+        : {}),
+    },
+    preview: {
+      headers: {
+        'Cross-Origin-Opener-Policy': 'same-origin',
+        'Cross-Origin-Embedder-Policy': 'credentialless',
+      },
     },
   };
 });

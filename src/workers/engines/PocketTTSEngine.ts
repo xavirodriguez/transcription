@@ -596,9 +596,17 @@ export class PocketTTSEngine implements TTSEngine {
 
     ort.env.wasm.wasmPaths = { wasm: ortWasmUrl, mjs: ortMjsUrl };
     ort.env.wasm.proxy = false;
-    if (typeof crossOriginIsolated !== 'undefined' && !crossOriginIsolated) {
-      ort.env.wasm.numThreads = 1;
-    }
+    const isolated = typeof crossOriginIsolated !== 'undefined' && Boolean(crossOriginIsolated);
+    const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 1 : 1;
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isMobile = /android|iphone|ipad|ipod|mobile/i.test(ua);
+    ort.env.wasm.numThreads = !isolated
+      ? 1
+      : isMobile
+        ? Math.min(2, Math.max(1, cores))
+        : cores <= 4
+          ? Math.min(2, Math.max(1, cores))
+          : Math.min(4, cores - 1);
 
     try {
       onProgress?.({

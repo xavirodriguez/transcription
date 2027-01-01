@@ -1,4 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
+import { isCachedEntryIncomplete } from './cacheValidation';
 import { inspectLocalTTSCacheStatus } from './ttsController';
 import { getTtsLibrarySummary } from './ttsLibraryDb';
 
@@ -72,6 +73,137 @@ export async function countActiveServiceWorkers(): Promise<number> {
   } catch {
     return 0;
   }
+}
+
+export interface IncompleteCacheEntry {
+  storage: 'cache' | 'opfs';
+  bucket: string;
+  key: string;
+  reason: string;
+}
+
+export { isCachedEntryIncomplete };
+
+export async function detectIncompleteModelEntries(): Promise<IncompleteCacheEntry[]> {
+  const broken: IncompleteCacheEntry[] = [];
+  const cacheBuckets = ['transformers-cache', 'pocket-tts-fr-cache', 'supertonic-voices-cache'];
+
+  if (typeof caches !== 'undefined') {
+    try {
+      const names = await caches.keys();
+      for (const name of cacheBuckets) {
+        if (!names.includes(name)) continue;
+        const cache = await caches.open(name);
+        const keys = await cache.keys();
+        for (const req of keys) {
+          const res = await cache.match(req);
+          if (!res) continue;
+          const clHeader = res.headers.get('content-length');
+          const expected = clHeader ? Number(clHeader) : NaN;
+          // Evita leer en memoria archivos gigantes si content-length falta salvo cuando es sospechoso
+          if (Number.isFinite(expected) && expected >= 0) {
+            const cloneBlob = await res.clone().blob();
+            const check = isCachedEntryIncomplete(cloneBlob.size, clHeader);
+            if (check.incomplete) {
+              broken.push({
+                storage: 'cache',
+                bucket: name,
+                key: req.url,
+                reason: check.reason,
+              });
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignorar si Cache API no está accesible
+    }
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.storage?.getDirectory) {
+    try {
+      const root = await navigator.storage.getDirectory();
+      const piperDir = await root.getDirectoryHandle('piper');
+      for await (const [entryName, handle] of piperDir as unknown as AsyncIterable<
+        [string, FileSystemHandle]
+      >) {
+        if (handle.kind === 'file') {
+          const file = await (handle as FileSystemFileHandle).getFile();
+          if (entryName.endsWith('.onnx') && file.size < 1024 * 1024) {
+            broken.push({
+              storage: 'opfs',
+              bucket: 'piper',
+              key: entryName,
+              reason: `Modelo Piper demasiado pequeño (${file.size} bytes)`,
+            });
+          }
+        }
+      }
+    } catch {
+      // Directorio OPFS 'piper' aún no existe
+    }
+  }
+
+  return broken;
+}
+
+export async function cleanIncompleteModelEntries(
+  entries?: IncompleteCacheEntry[]
+): Promise<number> {
+  const targets = entries ?? (await detectIncompleteModelEntries());
+  let removed = 0;
+
+  for (const item of targets) {
+    try {
+      if (item.storage === 'cache' && typeof caches !== 'undefined') {
+        const cache = await caches.open(item.bucket);
+        if (await cache.delete(item.key)) {
+          removed += 1;
+        }
+      } else if (
+        item.storage === 'opfs' &&
+        typeof navigator !== 'undefined' &&
+        navigator.storage?.getDirectory
+      ) {
+        const root = await navigator.storage.getDirectory();
+        const dir = await root.getDirectoryHandle(item.bucket);
+        await dir.removeEntry(item.key);
+        removed += 1;
+      }
+    } catch {
+      // Continuar con los demás elementos
+    }
+  }
+
+  return removed;
+}
+
+export async function clearSingleWhisperModelCache(modelId: string): Promise<number> {
+  if (typeof caches === 'undefined') return 0;
+  const needle = modelId.toLowerCase();
+  const shortNeedle = needle.split('/').pop() ?? needle;
+  let removed = 0;
+
+  try {
+    const names = await caches.keys();
+    for (const name of names) {
+      if (name !== 'transformers-cache' && !name.includes('whisper')) continue;
+      const cache = await caches.open(name);
+      const keys = await cache.keys();
+      for (const req of keys) {
+        const url = req.url.toLowerCase();
+        if (url.includes(needle) || url.includes(shortNeedle)) {
+          if (await cache.delete(req)) {
+            removed += 1;
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignorar
+  }
+
+  return removed;
 }
 
 export async function clearWhisperAndOnnxCaches(): Promise<{

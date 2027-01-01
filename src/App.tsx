@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { ConfigurationPanel } from './components/ConfigurationPanel';
 import { LiveTranslationStudio } from './components/LiveTranslationStudio';
 import { MediaDropzone } from './components/MediaDropzone';
@@ -7,7 +8,20 @@ import { ReferenceSections } from './components/ReferenceSections';
 import { TopBar } from './components/TopBar';
 import { TranscriptStudio } from './components/TranscriptStudio';
 import { TTSWorkspace } from './components/TTSWorkspace';
-import { DEFAULT_MODEL_ID } from './constants/models';
+import {
+  clearUserModelOverride,
+  detectDeviceCapabilities,
+  loadUserModelOverride,
+  recommendModelForDevice,
+  saveUserModelOverride,
+  shouldDeferSwReload,
+} from './services/deviceProfile';
+import {
+  applyServiceWorkerUpdate,
+  subscribeServiceWorkerState,
+  type ServiceWorkerUpdateState,
+} from './services/offlineAudit';
+import { sharedWhisperWorker } from './services/sharedWhisperWorker';
 import {
   LocalTranscriptionEngine,
   TranscriptionStageError,
@@ -22,7 +36,7 @@ import type {
   TranscriptionConfig,
   TranscriptionFailureInfo,
 } from './types/transcription';
-import { inspectMediaFile } from './utils/formatters';
+import { formatDuration, inspectMediaFile } from './utils/formatters';
 
 const INITIAL_PROGRESS: ProgressSnapshot = {
   stage: 'idle',
@@ -56,11 +70,25 @@ export default function App() {
   const [media, setMedia] = useState<MediaFileInfo | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
-  const [config, setConfig] = useState<TranscriptionConfig>({
-    modelId: DEFAULT_MODEL_ID,
-    language: 'auto',
-    devicePreference: 'auto',
-    includeTimestamps: true,
+  const deviceRecommendation = useMemo(() => {
+    return recommendModelForDevice(detectDeviceCapabilities(webgpuAvailable));
+  }, [webgpuAvailable]);
+
+  const [hasManualModelOverride, setHasManualModelOverride] = useState<boolean>(
+    () => loadUserModelOverride() !== null
+  );
+
+  const [config, setConfig] = useState<TranscriptionConfig>(() => {
+    const initialRec = recommendModelForDevice(detectDeviceCapabilities(null));
+    const override = loadUserModelOverride();
+    const validOverride =
+      override && !initialRec.hiddenModelIds.includes(override) ? override : null;
+    return {
+      modelId: validOverride ?? initialRec.recommendedModelId,
+      language: 'auto',
+      devicePreference: 'auto',
+      includeTimestamps: true,
+    };
   });
 
   const [progress, setProgress] = useState<ProgressSnapshot>(INITIAL_PROGRESS);
@@ -79,6 +107,11 @@ export default function App() {
   const [diagnosticError, setDiagnosticError] = useState<string | null>(null);
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
   const [isLiveActive, setIsLiveActive] = useState<boolean>(false);
+  const [isTtsBusy, setIsTtsBusy] = useState<boolean>(false);
+  const [swState, setSwState] = useState<ServiceWorkerUpdateState>({
+    needRefresh: false,
+    offlineReady: false,
+  });
 
   useEffect(() => {
     engineRef.current = new LocalTranscriptionEngine();
@@ -89,9 +122,14 @@ export default function App() {
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
 
+    const unsubSw = subscribeServiceWorkerState((next) => {
+      setSwState(next);
+    });
+
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      unsubSw();
       engineRef.current?.dispose();
       engineRef.current = null;
     };
@@ -109,6 +147,59 @@ export default function App() {
     progress.stage === 'extracting_audio' ||
     progress.stage === 'loading_model' ||
     progress.stage === 'transcribing';
+
+  const deferSwReload = shouldDeferSwReload({
+    isTranscribing: isProcessing,
+    isLiveActive,
+    isTtsBusy,
+    isExportingMp3: isTtsBusy,
+  });
+
+  useEffect(() => {
+    if (isProcessing) return;
+    if (deviceRecommendation.hiddenModelIds.includes(config.modelId)) {
+      clearUserModelOverride();
+      setHasManualModelOverride(false);
+      setConfig((prev) => ({ ...prev, modelId: deviceRecommendation.recommendedModelId }));
+      return;
+    }
+    if (!hasManualModelOverride && config.modelId !== deviceRecommendation.recommendedModelId) {
+      setConfig((prev) => ({ ...prev, modelId: deviceRecommendation.recommendedModelId }));
+    }
+  }, [config.modelId, deviceRecommendation, hasManualModelOverride, isProcessing]);
+
+  // Libera el worker pesado de Whisper al pasar al estudio TTS para no acumular dos modelos en RAM
+  useEffect(() => {
+    if (
+      activeTab === 'tts' &&
+      !isProcessing &&
+      !isLiveActive &&
+      !isDiagnosing &&
+      !isClearingCache &&
+      sharedWhisperWorker.getActiveOwner() === null
+    ) {
+      sharedWhisperWorker.resetWorker();
+    }
+  }, [activeTab, isClearingCache, isDiagnosing, isLiveActive, isProcessing]);
+
+  const handleChangeConfig = (next: TranscriptionConfig) => {
+    if (next.modelId !== config.modelId) {
+      saveUserModelOverride(next.modelId);
+      setHasManualModelOverride(true);
+    }
+    setConfig(next);
+  };
+
+  const handleResetModelOverride = () => {
+    clearUserModelOverride();
+    setHasManualModelOverride(false);
+    setConfig((prev) => ({ ...prev, modelId: deviceRecommendation.recommendedModelId }));
+  };
+
+  const mediaExceedsMinimumLimit =
+    media !== null &&
+    deviceRecommendation.maxAudioDurationSeconds !== null &&
+    media.durationSeconds > deviceRecommendation.maxAudioDurationSeconds;
 
   const triggerFilePicker = () => {
     if (isProcessing || isLiveActive) return;
@@ -298,7 +389,7 @@ export default function App() {
 
       <TopBar onPickFileClick={triggerFilePicker} isProcessing={isProcessing || isLiveActive} />
 
-      <main id="estudio" className="mx-auto max-w-[1200px] px-6 py-10">
+      <main id="estudio" className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6 sm:py-10">
         <div className="flex flex-wrap items-end justify-between gap-6">
           <div className="max-w-2xl">
             <h1 className="font-[var(--font-display)] text-[clamp(1.85rem,3vw,2.6rem)] font-semibold leading-[1.15] tracking-tight text-[#18181B] [text-wrap:balance]">
@@ -320,27 +411,27 @@ export default function App() {
           <div
             role="tablist"
             aria-label="Módulo del estudio"
-            className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[#E5E4DF] bg-[#F2F1EC] p-1 shrink-0"
+            className="grid w-full grid-cols-3 gap-1 rounded-lg border border-[#E5E4DF] bg-[#F2F1EC] p-1 sm:inline-flex sm:w-auto sm:flex-wrap sm:items-center shrink-0"
           >
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'stt'}
               onClick={() => setActiveTab('stt')}
-              className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[48px] rounded-md px-2 py-1.5 text-center text-xs font-medium leading-tight transition-colors sm:min-h-0 sm:px-3.5 sm:whitespace-nowrap shrink-0 ${
                 activeTab === 'stt'
                   ? 'bg-white text-[#18181B] shadow-xs'
                   : 'text-[#52525B] hover:text-[#18181B]'
               }`}
             >
-              Transcripción (Whisper)
+              Transcripción
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'live'}
               onClick={() => setActiveTab('live')}
-              className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[48px] rounded-md px-2 py-1.5 text-center text-xs font-medium leading-tight transition-colors sm:min-h-0 sm:px-3.5 sm:whitespace-nowrap shrink-0 ${
                 activeTab === 'live'
                   ? 'bg-white text-[#18181B] shadow-xs'
                   : 'text-[#52525B] hover:text-[#18181B]'
@@ -353,16 +444,33 @@ export default function App() {
               role="tab"
               aria-selected={activeTab === 'tts'}
               onClick={() => setActiveTab('tts')}
-              className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[48px] rounded-md px-2 py-1.5 text-center text-xs font-medium leading-tight transition-colors sm:min-h-0 sm:px-3.5 sm:whitespace-nowrap shrink-0 ${
                 activeTab === 'tts'
                   ? 'bg-white text-[#18181B] shadow-xs'
                   : 'text-[#52525B] hover:text-[#18181B]'
               }`}
             >
-              Texto a voz (Francés)
+              Texto a voz
             </button>
           </div>
         </div>
+
+        {swState.needRefresh && !deferSwReload && (
+          <div
+            role="status"
+            className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2.5 text-xs text-[#1E3A8A]"
+          >
+            <span>Nueva versión de Escriba Local disponible para instalar en este dispositivo.</span>
+            <button
+              type="button"
+              onClick={() => void applyServiceWorkerUpdate()}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3 py-1.5 font-medium text-white hover:bg-[#1E40AF] whitespace-nowrap shrink-0 sm:min-h-0"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Actualizar ahora</span>
+            </button>
+          </div>
+        )}
 
         {!isOnline && (
           <div
@@ -393,9 +501,26 @@ export default function App() {
               onTriggerFilePicker={triggerFilePicker}
             />
 
+            {mediaExceedsMinimumLimit && media && deviceRecommendation.maxAudioDurationSeconds !== null && (
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#92400E]"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Este archivo dura {formatDuration(Math.floor(media.durationSeconds))}. En perfil
+                  mínimo se recomienda no superar{' '}
+                  {formatDuration(deviceRecommendation.maxAudioDurationSeconds)} para evitar cierres
+                  por memoria en el móvil.
+                </span>
+              </div>
+            )}
+
             <ConfigurationPanel
               config={config}
               webgpuAvailable={webgpuAvailable}
+              deviceRecommendation={deviceRecommendation}
+              hasManualModelOverride={hasManualModelOverride}
               hasMedia={Boolean(media)}
               isProcessing={isProcessing}
               isDiagnosing={isDiagnosing}
@@ -403,7 +528,8 @@ export default function App() {
               diagnosticReport={diagnosticReport}
               diagnosticError={diagnosticError}
               cacheNotice={cacheNotice}
-              onChangeConfig={setConfig}
+              onChangeConfig={handleChangeConfig}
+              onResetModelOverride={handleResetModelOverride}
               onStartTranscription={() => void handleStartTranscription()}
               onCancelTranscription={handleCancelTranscription}
               onRunDiagnostics={() => void handleRunDiagnostics()}
@@ -445,15 +571,21 @@ export default function App() {
             <TTSWorkspace
               webgpuAvailable={webgpuAvailable}
               incomingTextRequest={incomingTtsRequest}
+              isMobile={deviceRecommendation.isMobile}
+              onBusyChange={setIsTtsBusy}
             />
           </div>
         )}
 
-        <ReferenceSections />
+        <ReferenceSections
+          webgpuAvailable={webgpuAvailable}
+          lastWhisperReport={diagnosticReport}
+          deferSwReload={deferSwReload}
+        />
       </main>
 
-      <footer className="mt-16 border-t border-[#E5E4DF] py-7">
-        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-6 text-xs text-[#71717A]">
+      <footer className="mt-16 border-t border-[#E5E4DF] py-7 pb-safe">
+        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-4 text-xs text-[#71717A] sm:px-6">
           <span>Escriba Local · Ejecución íntegra en navegador mediante FFmpeg.wasm, Transformers.js y ONNX Runtime Web</span>
           <span>Sin subida de archivos ni posprocesamiento generativo</span>
         </div>

@@ -95,4 +95,6 @@ export interface LiveSessionSnapshot {
   micLevelRms: number;
   sessionElapsedMs: number;
   intakePaused: boolean;
+  deviceNotice?: string | null;
+  nativeSampleRate?: number | null;
 }

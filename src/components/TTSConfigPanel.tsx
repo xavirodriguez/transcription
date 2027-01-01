@@ -15,6 +15,7 @@ interface TTSConfigPanelProps {
   webgpuAvailable: boolean | null;
   wasmSupported: boolean;
   isOnline: boolean;
+  isMobile?: boolean;
   speed: number;
   segmentation: TTSSegmentationSettings;
   isBusy: boolean;
@@ -43,6 +44,7 @@ export function TTSConfigPanel({
   webgpuAvailable,
   wasmSupported,
   isOnline,
+  isMobile = false,
   speed,
   segmentation,
   isBusy,
@@ -110,6 +112,18 @@ export function TTSConfigPanel({
         </div>
 
         <div className="mt-4 space-y-4">
+          {isMobile && (
+            <div className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-xs text-[#92400E]">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Los cuatro motores siguen habilitados en móvil (<strong>«sin verificar»</strong> en
+                Android físico). <strong>Piper (~63 MB)</strong> y{' '}
+                <strong>Kokoro q8 (~88 MB)</strong> consumen menos memoria que Pocket TTS (~119 MB),
+                Supertonic 3 (~207 MB) o Kokoro fp32 (~320 MB).
+              </span>
+            </div>
+          )}
+
           <div>
             <label htmlFor="tts-profile-select" className="block text-xs font-medium text-[#3F3F46]">
               Motor y voz en francés europeo
@@ -119,7 +133,7 @@ export function TTSConfigPanel({
               value={selectedProfileId}
               disabled={isBusy}
               onChange={(e) => onSelectProfile(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-[#D4D4CE] bg-[#FAF9F6] px-3 py-2 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              className="mt-1.5 min-h-[48px] w-full rounded-lg border border-[#D4D4CE] bg-[#FAF9F6] px-3 py-2.5 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-0 sm:py-2"
             >
               {TTS_PROFILES.map((profile) => (
                 <option key={profile.profileId} value={profile.profileId}>
@@ -349,7 +363,7 @@ export function TTSConfigPanel({
                 type="button"
                 onClick={onGenerate}
                 disabled={cannotRun}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8] disabled:cursor-not-allowed disabled:bg-[#E4E4E7] disabled:text-[#71717A] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8] disabled:cursor-not-allowed disabled:bg-[#E4E4E7] disabled:text-[#71717A] whitespace-nowrap shrink-0"
               >
                 <Play className="h-4 w-4" aria-hidden="true" />
                 <span>Generar voz en francés</span>
@@ -358,7 +372,7 @@ export function TTSConfigPanel({
               <button
                 type="button"
                 onClick={onCancel}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-4 py-2.5 text-sm font-medium text-[#991B1B] transition-colors hover:bg-[#FEE2E2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DC2626] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#991B1B] transition-colors hover:bg-[#FEE2E2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DC2626] whitespace-nowrap shrink-0"
               >
                 <Square className="h-4 w-4" aria-hidden="true" />
                 <span>Cancelar generación</span>
@@ -370,20 +384,20 @@ export function TTSConfigPanel({
                 type="button"
                 onClick={onPreloadModel}
                 disabled={isBusy || cannotRun}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F0EFEA] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F0EFEA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[40px] whitespace-nowrap shrink-0"
               >
                 <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Precargar modelo</span>
+                <span>Precargar</span>
               </button>
 
               <button
                 type="button"
                 onClick={onDisposeModel}
                 disabled={isBusy || !loadedProfileId}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F0EFEA] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F0EFEA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[40px] whitespace-nowrap shrink-0"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Liberar memoria</span>
+                <span>Liberar RAM</span>
               </button>
             </div>
           </div>

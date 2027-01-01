@@ -6,6 +6,10 @@ import {
 import type { VadSegmentOutput } from './liveVad';
 import { sharedWhisperWorker } from './sharedWhisperWorker';
 import type { ActiveBackend, DevicePreference } from '../types/transcription';
+import {
+  clearRecoverableLiveSession,
+  saveRecoverableLiveSession,
+} from './recordingRecoveryDb';
 import type {
   LiveModelProgress,
   LiveSessionSnapshot,
@@ -50,6 +54,8 @@ export function createInitialLiveSnapshot(): LiveSessionSnapshot {
     micLevelRms: 0,
     sessionElapsedMs: 0,
     intakePaused: false,
+    deviceNotice: null,
+    nativeSampleRate: null,
   };
 }
 
@@ -200,7 +206,7 @@ export class LiveTranslationEngine {
         this.effectivePreference = 'wasm';
       }
 
-      await this.capture.startStreaming({
+      const streamMeta = await this.capture.startStreaming({
         onSegment: (segment) => {
           this.handleVadSegment(token, segment);
         },
@@ -211,6 +217,10 @@ export class LiveTranslationEngine {
         onUnexpectedStop: (reason) => {
           if (this.sessionToken !== token) return;
           void this.handleUnexpectedMicLoss(token, reason);
+        },
+        onDeviceNotice: (notice) => {
+          if (this.sessionToken !== token) return;
+          this.emit({ deviceNotice: notice || null });
         },
       });
 
@@ -223,6 +233,8 @@ export class LiveTranslationEngine {
         fallbackNotice: prep.fallbackNotice,
         modelProgress: null,
         errorMessage: null,
+        deviceNotice: null,
+        nativeSampleRate: streamMeta.nativeSampleRate,
       });
     } catch (err) {
       const message =
@@ -339,6 +351,16 @@ export class LiveTranslationEngine {
           segments: nextSegments,
           intakePaused: this.isListeningActive && this.queue.isAtCapacity(),
         });
+
+        if (this.activeConfig && nextSegments.length > 0) {
+          void saveRecoverableLiveSession({
+            sourceLanguage: this.activeConfig.sourceLanguage,
+            modelId: this.activeConfig.modelId,
+            segments: nextSegments,
+            elapsedMs: this.snapshot.sessionElapsedMs,
+            interruptionReason: null,
+          });
+        }
       } catch (err) {
         this.queue.markFinished();
         if (this.sessionToken !== token) return;
@@ -454,13 +476,27 @@ export class LiveTranslationEngine {
     });
   }
 
+  public restoreSegments(segments: LiveTranslationSegment[], elapsedMs = 0): void {
+    if (segments.length === 0) return;
+    this.segmentCounter = segments.reduce((max, s) => Math.max(max, s.index), 0);
+    this.emit({
+      segments: [...segments],
+      sessionElapsedMs: elapsedMs,
+      statusMessage: 'Sesión recuperada desde almacenamiento local.',
+      errorMessage: null,
+      deviceNotice: null,
+    });
+  }
+
   public clearOutput(): void {
     // Limpiar borra texto, vista provisional y métricas manteniendo activa la escucha
     this.queue.resetMetrics();
     this.segmentCounter = 0;
+    void clearRecoverableLiveSession();
     this.emit({
       segments: [],
       provisionalText: '',
+      deviceNotice: null,
       errorMessage: this.snapshot.status === 'error' ? null : this.snapshot.errorMessage,
     });
   }
@@ -491,6 +527,15 @@ export class LiveTranslationEngine {
       sharedWhisperWorker.release('live', token);
       this.sessionToken = null;
     }
+    if (this.activeConfig && this.snapshot.segments.length > 0) {
+      void saveRecoverableLiveSession({
+        sourceLanguage: this.activeConfig.sourceLanguage,
+        modelId: this.activeConfig.modelId,
+        segments: this.snapshot.segments,
+        elapsedMs: this.snapshot.sessionElapsedMs,
+        interruptionReason: reason,
+      });
+    }
     this.emit({
       status: 'error',
       statusMessage: 'Se interrumpió la captura del micrófono.',
@@ -498,6 +543,7 @@ export class LiveTranslationEngine {
       provisionalText: '',
       micLevelRms: 0,
       intakePaused: false,
+      deviceNotice: null,
     });
   }
 

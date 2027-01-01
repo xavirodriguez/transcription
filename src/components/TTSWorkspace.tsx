@@ -41,6 +41,8 @@ import { TTSStudio } from './TTSStudio';
 interface TTSWorkspaceProps {
   webgpuAvailable: boolean | null;
   incomingTextRequest?: { text: string; id: number } | null;
+  isMobile?: boolean;
+  onBusyChange?: (busy: boolean) => void;
 }
 
 const MAX_SESSION_HISTORY = 12;
@@ -70,7 +72,12 @@ function toTtsAppError(err: unknown): TTSAppError {
   };
 }
 
-export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorkspaceProps) {
+export function TTSWorkspace({
+  webgpuAvailable,
+  incomingTextRequest,
+  isMobile = false,
+  onBusyChange,
+}: TTSWorkspaceProps) {
   const controllerRef = useRef<TTSController | null>(null);
   const audioExportServiceRef = useRef<AudioExportService | null>(null);
   const historyRef = useRef<TTSSessionTake[]>([]);
@@ -101,6 +108,16 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
     createInitialAudioExportState(128)
   );
   const [ffmpegLoaded, setFfmpegLoaded] = useState<boolean>(false);
+
+  const isExportingMp3 =
+    exportState.status === 'loading_ffmpeg' || exportState.status === 'encoding';
+
+  useEffect(() => {
+    onBusyChange?.(isBusy || isExportingMp3);
+    return () => {
+      onBusyChange?.(false);
+    };
+  }, [isBusy, isExportingMp3, onBusyChange]);
 
   const [history, setHistory] = useState<TTSSessionTake[]>([]);
   const [currentTakeId, setCurrentTakeId] = useState<string | null>(null);
@@ -773,6 +790,7 @@ export function TTSWorkspace({ webgpuAvailable, incomingTextRequest }: TTSWorksp
         webgpuAvailable={webgpuAvailable}
         wasmSupported={wasmSupported}
         isOnline={isOnline}
+        isMobile={isMobile}
         speed={speed}
         segmentation={segmentation}
         isBusy={isBusy}

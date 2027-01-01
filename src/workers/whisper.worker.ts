@@ -269,9 +269,17 @@ function configureLocalOnnxRuntime(
       mjs: ortAsyncifyMjsUrl,
     };
     onnxEnv.wasm.proxy = false;
-    if (typeof self !== 'undefined' && !self.crossOriginIsolated) {
-      onnxEnv.wasm.numThreads = 1;
-    }
+    const isolated = typeof self !== 'undefined' && Boolean(self.crossOriginIsolated);
+    const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 1 : 1;
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isMobile = /android|iphone|ipad|ipod|mobile/i.test(ua);
+    onnxEnv.wasm.numThreads = !isolated
+      ? 1
+      : isMobile
+        ? Math.min(2, Math.max(1, cores))
+        : cores <= 4
+          ? Math.min(2, Math.max(1, cores))
+          : Math.min(4, cores - 1);
   }
 
   if (adapter && onnxEnv.webgpu) {

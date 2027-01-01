@@ -30,6 +30,7 @@ export interface LiveAudioCaptureCallbacks {
   onSegment: (segment: VadSegmentOutput) => void;
   onRmsLevel: (rms: number) => void;
   onUnexpectedStop: (reason: string) => void;
+  onDeviceNotice?: (notice: string) => void;
 }
 
 export class LiveAudioCaptureSession {
@@ -38,6 +39,7 @@ export class LiveAudioCaptureSession {
   private sourceNode: MediaStreamAudioSourceNode | null = null;
   private workletNode: AudioWorkletNode | null = null;
   private silentGain: GainNode | null = null;
+  private deviceChangeHandler: (() => void) | null = null;
 
   private resampler: PolyphaseFirResampler | null = null;
   private readonly vad = new AdaptiveEnergyVad();
@@ -132,9 +134,39 @@ export class LiveAudioCaptureSession {
         this.active = false;
         void this.releaseAllImmediate();
         this.callbacks?.onUnexpectedStop(
-          'El micrófono se desconectó o perdió el permiso durante la escucha.'
+          'El micrófono se desconectó o perdió el permiso durante la escucha (posible llamada o cambio de auricular).'
         );
       };
+      track.onmute = () => {
+        if (!this.active) return;
+        this.callbacks?.onDeviceNotice?.(
+          'El sistema silenció temporalmente el micrófono (llamada entrante o app en segundo plano). Los fragmentos previos siguen guardados.'
+        );
+      };
+      track.onunmute = () => {
+        if (!this.active) return;
+        this.callbacks?.onDeviceNotice?.('');
+      };
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.addEventListener) {
+      this.deviceChangeHandler = () => {
+        if (!this.active) return;
+        const tracks = stream.getAudioTracks();
+        const stillLive = tracks.some((t) => t.readyState === 'live');
+        if (!stillLive) {
+          this.active = false;
+          void this.releaseAllImmediate();
+          this.callbacks?.onUnexpectedStop(
+            'El dispositivo de audio cambió (p. ej. auriculares Bluetooth desconectados). Pulsa «Iniciar escucha» para continuar.'
+          );
+        } else {
+          this.callbacks?.onDeviceNotice?.(
+            'Se detectó un cambio en los dispositivos de audio (auriculares o Bluetooth). Si no ves señal en el medidor, detén y vuelve a iniciar la escucha.'
+          );
+        }
+      };
+      navigator.mediaDevices.addEventListener('devicechange', this.deviceChangeHandler);
     }
 
     workletNode.port.onmessage = (event: MessageEvent<{ type?: string; samples?: Float32Array }>) => {
@@ -234,9 +266,19 @@ export class LiveAudioCaptureSession {
   }
 
   private stopMediaTracks(): void {
+    if (
+      this.deviceChangeHandler &&
+      typeof navigator !== 'undefined' &&
+      navigator.mediaDevices?.removeEventListener
+    ) {
+      navigator.mediaDevices.removeEventListener('devicechange', this.deviceChangeHandler);
+      this.deviceChangeHandler = null;
+    }
     if (this.stream) {
       for (const track of this.stream.getTracks()) {
         track.onended = null;
+        track.onmute = null;
+        track.onunmute = null;
         track.stop();
       }
       this.stream = null;

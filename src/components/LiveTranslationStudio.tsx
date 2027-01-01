@@ -1,20 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   Eraser,
   ExternalLink,
+  History,
   Mic,
   RotateCcw,
   Square,
   XCircle,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   LIVE_SOURCE_LANGUAGE_OPTIONS,
   LIVE_TRANSLATION_MODELS,
 } from '../constants/models';
+import { useWakeLock } from '../hooks/useWakeLock';
 import {
   checkLiveAudioEnvironment,
   inspectLiveMicrophonePermissions,
@@ -23,6 +27,11 @@ import {
   LiveTranslationEngine,
   createInitialLiveSnapshot,
 } from '../services/liveTranslationEngine';
+import {
+  clearRecoverableLiveSession,
+  loadRecoverableLiveSession,
+  type RecoverableLiveSession,
+} from '../services/recordingRecoveryDb';
 import type {
   LiveAudioEnvironmentDiagnostics,
   LiveSessionSnapshot,
@@ -62,6 +71,8 @@ export function LiveTranslationStudio({
   const [envDiagnostics, setEnvDiagnostics] = useState<LiveAudioEnvironmentDiagnostics>(() =>
     checkLiveAudioEnvironment()
   );
+  const [recoverableSession, setRecoverableSession] = useState<RecoverableLiveSession | null>(null);
+  const [mobileConfigExpanded, setMobileConfigExpanded] = useState<boolean>(true);
 
   const standaloneUrl = useMemo(() => {
     return typeof window !== 'undefined' ? window.location.href : '/';
@@ -70,7 +81,14 @@ export function LiveTranslationStudio({
   useEffect(() => {
     const engine = new LiveTranslationEngine();
     engineRef.current = engine;
+    let cancelled = false;
+    void loadRecoverableLiveSession().then((saved) => {
+      if (!cancelled && saved && saved.segments.length > 0) {
+        setRecoverableSession(saved);
+      }
+    });
     return () => {
+      cancelled = true;
       engine.dispose();
       engineRef.current = null;
     };
@@ -96,8 +114,18 @@ export function LiveTranslationStudio({
     snapshot.status === 'translating' ||
     snapshot.status === 'stopping';
 
+  const isCapturingMic =
+    snapshot.status === 'listening' || snapshot.status === 'translating';
+
+  const wakeLock = useWakeLock(isCapturingMic);
+
   useEffect(() => {
     onActiveStateChange(isSessionBusy);
+    if (isSessionBusy) {
+      setMobileConfigExpanded(false);
+    } else {
+      setMobileConfigExpanded(true);
+    }
   }, [isSessionBusy, onActiveStateChange]);
 
   useEffect(() => {
@@ -135,9 +163,21 @@ export function LiveTranslationStudio({
 
   const handleStart = () => {
     if (!engineRef.current || isSessionBusy || sttBusy || !envDiagnostics.supported) return;
+    setRecoverableSession(null);
     void engineRef.current.start(config, (next) => {
       setSnapshot(next);
     });
+  };
+
+  const handleRestoreSession = () => {
+    if (!engineRef.current || !recoverableSession) return;
+    engineRef.current.restoreSegments(recoverableSession.segments, recoverableSession.elapsedMs);
+    setRecoverableSession(null);
+  };
+
+  const handleDismissRecoverableSession = () => {
+    setRecoverableSession(null);
+    void clearRecoverableLiveSession();
   };
 
   const handleStop = () => {
@@ -151,6 +191,7 @@ export function LiveTranslationStudio({
 
   const handleClear = () => {
     engineRef.current?.clearOutput();
+    setRecoverableSession(null);
   };
 
   const handleCopy = async () => {
@@ -181,12 +222,16 @@ export function LiveTranslationStudio({
     );
   };
 
-  const isCapturingMic =
-    snapshot.status === 'listening' || snapshot.status === 'translating';
+  const showRecoveryBanner =
+    recoverableSession !== null && snapshot.segments.length === 0 && !isSessionBusy;
 
   return (
-    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[390px_1fr]">
-      <aside className="rounded-xl border border-[#E5E4DF] bg-white p-5">
+    <div
+      className={`grid grid-cols-1 items-start gap-6 lg:grid-cols-[390px_1fr] ${
+        isSessionBusy ? 'pb-24 lg:pb-0' : ''
+      }`}
+    >
+      <aside className="rounded-xl border border-[#E5E4DF] bg-white p-4 sm:p-5">
         <div className="flex items-baseline justify-between gap-3 border-b border-[#F0EFEA] pb-3.5">
           <h2 className="text-sm font-semibold text-[#18181B]">Traducción en directo</h2>
           <span className="text-xs text-[#52525B]">
@@ -199,88 +244,109 @@ export function LiveTranslationStudio({
         </div>
 
         <div className="mt-4 space-y-4">
-          <div className="flex items-center justify-between border-b border-[#F0EFEA] pb-3 text-xs">
+          <div className="flex items-center justify-between gap-2 border-b border-[#F0EFEA] pb-3 text-xs">
             <span className="text-[#52525B]">Dirección activa</span>
             <span className="font-mono font-medium text-[#18181B]">
               {sourceLanguageLabel} → Inglés
             </span>
           </div>
 
-          <div>
-            <label htmlFor="live-source-lang" className="block text-xs font-medium text-[#3F3F46]">
-              Idioma de entrada
-            </label>
-            <select
-              id="live-source-lang"
-              value={config.sourceLanguage}
-              disabled={isSessionBusy}
-              onChange={(e) => setConfig({ ...config, sourceLanguage: e.target.value })}
-              className="mt-1.5 w-full rounded-lg border border-[#D4D4CE] bg-[#FAF9F6] px-3 py-2 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+          {isSessionBusy && (
+            <button
+              type="button"
+              onClick={() => setMobileConfigExpanded((prev) => !prev)}
+              className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#3F3F46] lg:hidden"
             >
-              {LIVE_SOURCE_LANGUAGE_OPTIONS.map((lang) => (
-                <option key={lang.code} value={lang.code}>
-                  {lang.label}
-                </option>
-              ))}
-            </select>
-            {isSessionBusy && (
-              <p className="mt-1 text-[11px] text-[#52525B]">
-                Bloqueado durante la escucha activa para evitar cortes de contexto.
-              </p>
-            )}
-          </div>
+              <span>{mobileConfigExpanded ? 'Ocultar ajustes' : 'Ver ajustes de escucha'}</span>
+              {mobileConfigExpanded ? (
+                <ChevronUp className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+          )}
 
-          <div>
-            <span className="block text-xs font-medium text-[#3F3F46]">Idioma de salida</span>
-            <div className="mt-1.5 w-full rounded-lg border border-[#E5E4DF] bg-[#F4F3EE] px-3 py-2 text-sm text-[#52525B]">
-              Inglés (fijo, salida directa de Whisper)
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-1">
+          <div
+            className={`space-y-4 ${
+              isSessionBusy && !mobileConfigExpanded ? 'hidden lg:block' : 'block'
+            }`}
+          >
             <div>
-              <label htmlFor="live-model-select" className="block text-xs font-medium text-[#3F3F46]">
-                Motor Whisper
+              <label htmlFor="live-source-lang" className="block text-xs font-medium text-[#3F3F46]">
+                Idioma de entrada
               </label>
               <select
-                id="live-model-select"
-                value={config.modelId}
+                id="live-source-lang"
+                value={config.sourceLanguage}
                 disabled={isSessionBusy}
-                onChange={(e) =>
-                  setConfig({ ...config, modelId: e.target.value as LiveTranslationModelId })
-                }
-                className="mt-1.5 w-full rounded-lg border border-[#D4D4CE] bg-[#FAF9F6] px-3 py-2 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                onChange={(e) => setConfig({ ...config, sourceLanguage: e.target.value })}
+                className="mt-1.5 min-h-[48px] w-full rounded-lg border border-[#D4D4CE] bg-[#FAF9F6] px-3 py-2 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-0"
               >
-                {LIVE_TRANSLATION_MODELS.map((model) => (
-                  <option key={model.id} value={model.id}>
-                    {model.label} · {model.approxSizeLabel}
+                {LIVE_SOURCE_LANGUAGE_OPTIONS.map((lang) => (
+                  <option key={lang.code} value={lang.code}>
+                    {lang.label}
                   </option>
                 ))}
               </select>
-              <p className="mt-1 text-[11px] text-[#52525B]">
-                Solo modelos multilingües con soporte nativo de traducción (Turbo excluido).
-              </p>
+              {isSessionBusy && (
+                <p className="mt-1 text-[11px] text-[#52525B]">
+                  Bloqueado durante la escucha activa para evitar cortes de contexto.
+                </p>
+              )}
             </div>
 
             <div>
-              <label htmlFor="live-device-select" className="block text-xs font-medium text-[#3F3F46]">
-                Dispositivo de cálculo
-              </label>
-              <select
-                id="live-device-select"
-                value={config.devicePreference}
-                disabled={isSessionBusy}
-                onChange={(e) =>
-                  setConfig({ ...config, devicePreference: e.target.value as DevicePreference })
-                }
-                className="mt-1.5 w-full rounded-lg border border-[#D4D4CE] bg-[#FAF9F6] px-3 py-2 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <option value="auto">Automático (WebGPU si existe, si no WASM)</option>
-                <option value="webgpu" disabled={webgpuAvailable === false}>
-                  Forzar WebGPU (aceleración GPU)
-                </option>
-                <option value="wasm">Forzar WebAssembly (CPU)</option>
-              </select>
+              <span className="block text-xs font-medium text-[#3F3F46]">Idioma de salida</span>
+              <div className="mt-1.5 w-full rounded-lg border border-[#E5E4DF] bg-[#F4F3EE] px-3 py-2 text-sm text-[#52525B]">
+                Inglés (fijo, salida directa de Whisper)
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-1">
+              <div>
+                <label htmlFor="live-model-select" className="block text-xs font-medium text-[#3F3F46]">
+                  Motor Whisper
+                </label>
+                <select
+                  id="live-model-select"
+                  value={config.modelId}
+                  disabled={isSessionBusy}
+                  onChange={(e) =>
+                    setConfig({ ...config, modelId: e.target.value as LiveTranslationModelId })
+                  }
+                  className="mt-1.5 min-h-[48px] w-full rounded-lg border border-[#D4D4CE] bg-[#FAF9F6] px-3 py-2 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-0"
+                >
+                  {LIVE_TRANSLATION_MODELS.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.label} · {model.approxSizeLabel}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-[#52525B]">
+                  Solo modelos multilingües con soporte nativo de traducción (Turbo excluido).
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="live-device-select" className="block text-xs font-medium text-[#3F3F46]">
+                  Dispositivo de cálculo
+                </label>
+                <select
+                  id="live-device-select"
+                  value={config.devicePreference}
+                  disabled={isSessionBusy}
+                  onChange={(e) =>
+                    setConfig({ ...config, devicePreference: e.target.value as DevicePreference })
+                  }
+                  className="mt-1.5 min-h-[48px] w-full rounded-lg border border-[#D4D4CE] bg-[#FAF9F6] px-3 py-2 text-sm text-[#18181B] focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-0"
+                >
+                  <option value="auto">Automático (WebGPU si existe, si no WASM)</option>
+                  <option value="webgpu" disabled={webgpuAvailable === false}>
+                    Forzar WebGPU (aceleración GPU)
+                  </option>
+                  <option value="wasm">Forzar WebAssembly (CPU)</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -360,7 +426,7 @@ export function LiveTranslationStudio({
                 type="button"
                 onClick={handleStart}
                 disabled={!envDiagnostics.supported || sttBusy}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8] disabled:cursor-not-allowed disabled:bg-[#E4E4E7] disabled:text-[#71717A] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8] disabled:cursor-not-allowed disabled:bg-[#E4E4E7] disabled:text-[#71717A] whitespace-nowrap shrink-0"
               >
                 <Mic className="h-4 w-4" aria-hidden="true" />
                 <span>Iniciar escucha</span>
@@ -371,7 +437,7 @@ export function LiveTranslationStudio({
                   type="button"
                   onClick={handleStop}
                   disabled={snapshot.status === 'stopping'}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-4 py-2.5 text-sm font-medium text-[#991B1B] transition-colors hover:bg-[#FEE2E2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DC2626] disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-4 py-2.5 text-sm font-medium text-[#991B1B] transition-colors hover:bg-[#FEE2E2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DC2626] disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap shrink-0"
                 >
                   <Square className="h-4 w-4" aria-hidden="true" />
                   <span>
@@ -385,7 +451,7 @@ export function LiveTranslationStudio({
                   <button
                     type="button"
                     onClick={handleDiscardPending}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#52525B] transition-colors hover:bg-[#F0EFEA] hover:text-[#18181B] whitespace-nowrap shrink-0"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#52525B] transition-colors hover:bg-[#F0EFEA] hover:text-[#18181B] whitespace-nowrap shrink-0 sm:min-h-0"
                   >
                     <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Descartar pendientes ({snapshot.queue.pendingCount})</span>
@@ -432,21 +498,45 @@ export function LiveTranslationStudio({
               <p className="text-[#52525B]">{snapshot.statusMessage}</p>
 
               {isCapturingMic && (
-                <div>
-                  <div className="flex items-center justify-between text-[11px] text-[#71717A]">
-                    <span>Señal de entrada (16 kHz)</span>
-                    <span className="font-mono tabular-nums">
-                      {snapshot.intakePaused ? 'Pausada por cola llena' : 'Activa'}
-                    </span>
+                <div className="space-y-2">
+                  <div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#71717A]">
+                      <span>
+                        {snapshot.nativeSampleRate
+                          ? `Entrada ${snapshot.nativeSampleRate} Hz → 16 kHz`
+                          : 'Señal de entrada (16 kHz)'}
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {snapshot.intakePaused ? 'Pausada por cola llena' : 'Activa'}
+                      </span>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#F0EFEA]">
+                      <div
+                        className={`h-full rounded-full transition-[width] duration-150 ${
+                          snapshot.intakePaused ? 'bg-[#D97706]' : 'bg-[#16A34A]'
+                        }`}
+                        style={{ width: `${micMeterPercent}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#F0EFEA]">
-                    <div
-                      className={`h-full rounded-full transition-[width] duration-150 ${
-                        snapshot.intakePaused ? 'bg-[#D97706]' : 'bg-[#16A34A]'
-                      }`}
-                      style={{ width: `${micMeterPercent}%` }}
-                    />
-                  </div>
+                  <p className="text-[11px] text-[#52525B]">
+                    Mantén la app en primer plano mientras grabas.
+                    {wakeLock.supported
+                      ? wakeLock.active
+                        ? ' Bloqueo de pantalla activo.'
+                        : ' Bloqueo de pantalla en espera.'
+                      : ' Evita bloquear la pantalla manualmente en Android.'}
+                  </p>
+                </div>
+              )}
+
+              {snapshot.deviceNotice && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]"
+                >
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{snapshot.deviceNotice}</span>
                 </div>
               )}
 
@@ -552,7 +642,7 @@ export function LiveTranslationStudio({
               type="button"
               onClick={handleClear}
               disabled={snapshot.segments.length === 0 && !snapshot.provisionalText}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F0EFEA] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F0EFEA] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0 sm:min-h-0"
             >
               <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Limpiar</span>
@@ -562,7 +652,7 @@ export function LiveTranslationStudio({
               type="button"
               onClick={handleCopy}
               disabled={!fullEnglishText.trim()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F0EFEA] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F0EFEA] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0 sm:min-h-0"
             >
               {copied ? (
                 <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
@@ -576,13 +666,42 @@ export function LiveTranslationStudio({
               type="button"
               onClick={handleDownloadTxt}
               disabled={!fullEnglishText.trim()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F0EFEA] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F0EFEA] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0 sm:min-h-0"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               <span>TXT</span>
             </button>
           </div>
         </div>
+
+        {showRecoveryBanner && recoverableSession && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#FDE68A] bg-[#FFFBEB] px-5 py-3 text-xs text-[#92400E]">
+            <div className="flex items-start gap-2">
+              <History className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Sesión previa recuperable ({recoverableSession.segments.length}{' '}
+                {recoverableSession.segments.length === 1 ? 'fragmento' : 'fragmentos'},{' '}
+                {new Date(recoverableSession.updatedAt).toLocaleString('es-ES')}).
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRestoreSession}
+                className="min-h-[40px] rounded-md border border-[#F59E0B] bg-white px-3 py-1.5 font-medium text-[#92400E] hover:bg-[#FEF3C7] whitespace-nowrap shrink-0 sm:min-h-0"
+              >
+                Recuperar sesión
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissRecoverableSession}
+                className="min-h-[40px] rounded-md px-2.5 py-1.5 font-medium text-[#92400E] underline underline-offset-2 hover:text-[#78350F] whitespace-nowrap shrink-0 sm:min-h-0"
+              >
+                Descartar
+              </button>
+            </div>
+          </div>
+        )}
 
         {snapshot.segments.length === 0 && !snapshot.provisionalText ? (
           <div className="flex flex-1 flex-col items-center justify-center px-8 py-16 text-center">
@@ -665,6 +784,33 @@ export function LiveTranslationStudio({
           </div>
         </div>
       </section>
+
+      {isSessionBusy && (
+        <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-[#E5E4DF] bg-[#FAF9F6]/95 px-4 py-2.5 backdrop-blur-sm pb-safe lg:hidden">
+          <div className="min-w-0">
+            <p className="truncate text-xs font-medium text-[#18181B]">
+              {snapshot.status === 'stopping'
+                ? 'Procesando pendientes…'
+                : snapshot.status === 'loading_model'
+                  ? 'Cargando modelo…'
+                  : 'Escucha activa'}
+            </p>
+            <p className="font-mono text-[11px] tabular-nums text-[#52525B]">
+              {formatDuration(Math.floor(snapshot.sessionElapsedMs / 1000))}
+              {snapshot.queue.pendingCount > 0 ? ` · Cola ${snapshot.queue.pendingCount}` : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleStop}
+            disabled={snapshot.status === 'stopping'}
+            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-5 py-2 text-sm font-medium text-[#991B1B] transition-colors hover:bg-[#FEE2E2] disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap shrink-0"
+          >
+            <Square className="h-4 w-4" aria-hidden="true" />
+            <span>Detener</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

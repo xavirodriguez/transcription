@@ -37,10 +37,16 @@ if (!fs.existsSync(distDir)) {
   process.exit(1);
 }
 
+const ISOLATION_HEADERS = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'credentialless',
+  'X-Content-Type-Options': 'nosniff',
+};
+
 function sendPlainError(res, statusCode, message) {
   res.writeHead(statusCode, {
+    ...ISOLATION_HEADERS,
     'Content-Type': 'text/plain; charset=utf-8',
-    'X-Content-Type-Options': 'nosniff',
   });
   res.end(message);
 }
@@ -48,9 +54,9 @@ function sendPlainError(res, statusCode, message) {
 const server = http.createServer((req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, {
+      ...ISOLATION_HEADERS,
       Allow: 'GET, HEAD',
       'Content-Type': 'text/plain; charset=utf-8',
-      'X-Content-Type-Options': 'nosniff',
     });
     res.end('Método no permitido');
     return;
@@ -105,14 +111,15 @@ const server = http.createServer((req, res) => {
 
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+  const noCache =
+    ext === '.html' || ext === '.webmanifest' || filePath.endsWith('sw.js');
 
   res.writeHead(200, {
+    ...ISOLATION_HEADERS,
     'Content-Type': contentType,
-    'X-Content-Type-Options': 'nosniff',
-    'Cache-Control':
-      ext === '.html' || filePath.endsWith('sw.js')
-        ? 'no-cache'
-        : 'public, max-age=31536000',
+    'Cache-Control': noCache
+      ? 'no-cache'
+      : 'public, max-age=31536000',
   });
 
   if (req.method === 'HEAD') {

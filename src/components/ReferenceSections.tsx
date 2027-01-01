@@ -1,8 +1,19 @@
 import { WHISPER_MODELS } from '../constants/models';
 import { TTS_PROFILES } from '../constants/ttsProfiles';
+import type { EngineDiagnosticReport } from '../types/transcription';
 import { OfflineReadinessPanel } from './OfflineReadinessPanel';
 
-export function ReferenceSections() {
+interface ReferenceSectionsProps {
+  webgpuAvailable?: boolean | null;
+  lastWhisperReport?: EngineDiagnosticReport | null;
+  deferSwReload?: boolean;
+}
+
+export function ReferenceSections({
+  webgpuAvailable,
+  lastWhisperReport,
+  deferSwReload,
+}: ReferenceSectionsProps) {
   return (
     <div className="mt-16 space-y-16 border-t border-[#E5E4DF] pt-14">
       <section id="modelos" className="scroll-mt-8 space-y-10">
@@ -137,7 +148,11 @@ export function ReferenceSections() {
         </div>
       </section>
 
-      <OfflineReadinessPanel />
+      <OfflineReadinessPanel
+        webgpuAvailable={webgpuAvailable}
+        lastWhisperReport={lastWhisperReport}
+        deferSwReload={deferSwReload}
+      />
     </div>
   );
 }
