@@ -1,4 +1,4 @@
-import { AlertTriangle, Cpu, Loader2, Play, Square, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Cpu, Loader2, Play, Square, Trash2 } from 'lucide-react';
 import { DEFAULT_TTS_SEGMENTATION, TTS_PROFILES } from '../constants/ttsProfiles';
 import type {
   TTSCacheStatus,
@@ -12,7 +12,8 @@ import {
   M3Button,
   M3LinearProgress,
   M3SelectField,
-  M3Surface,
+  M3Slider,
+  M3StepCard,
 } from './ui/m3';
 
 interface TTSConfigPanelProps {
@@ -42,6 +43,29 @@ interface TTSConfigPanelProps {
   onClearPocketCache: () => void;
   onClearSupertonicCache: () => void;
   onClearAllTtsCache: () => void;
+}
+
+interface CacheRowProps {
+  label: string;
+  bytes: number | null;
+  disabled: boolean;
+  onClear: () => void;
+}
+
+function CacheRow({ label, bytes, disabled, onClear }: CacheRowProps) {
+  return (
+    <li className="flex items-center justify-between gap-2">
+      <span className="text-md-on-surface-variant">{label}</span>
+      <button
+        type="button"
+        onClick={onClear}
+        disabled={disabled}
+        className="m3-state rounded-[var(--radius-md-full)] px-2.5 py-1 font-mono text-[11px] tabular-nums text-md-on-surface-variant transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        {bytes === null ? '—' : `${formatBytes(bytes)} · Borrar`}
+      </button>
+    </li>
+  );
 }
 
 export function TTSConfigPanel({
@@ -101,7 +125,7 @@ export function TTSConfigPanel({
 
   return (
     <aside className="min-w-0 space-y-4">
-      <M3Surface tone="low" className="p-4 sm:p-5">
+      <M3StepCard step="01" title="Motor de voz">
         <div className="space-y-4">
           <div>
             <M3SelectField
@@ -117,8 +141,17 @@ export function TTSConfigPanel({
                 </option>
               ))}
             </M3SelectField>
+            <p className="md-typescale-body-small mt-1.5 text-md-on-surface-variant">
+              {selectedProfile.recommendedFor}
+            </p>
+            {(isSelectedLoaded || isSelectedCachedOffline) && (
+              <p className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-semibold text-md-success">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-md-success" />
+                {isSelectedLoaded ? 'Cargado en memoria' : 'Disponible sin conexión'}
+              </p>
+            )}
             {isMobile && (
-              <p className="mt-1.5 text-[11px] text-md-tertiary">
+              <p className="md-typescale-body-small mt-1.5 text-md-tertiary">
                 En móvil, Piper y Kokoro q8 usan menos memoria.
               </p>
             )}
@@ -141,105 +174,81 @@ export function TTSConfigPanel({
           )}
 
           {!wasmSupported && (
-            <M3Banner tone="error" role="alert" className="flex items-center gap-2 py-2">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>WebAssembly no disponible.</span>
+            <M3Banner tone="error" role="alert" icon={AlertTriangle}>
+              WebAssembly no está disponible en este navegador.
             </M3Banner>
           )}
 
           {webgpuMismatch && (
-            <M3Banner tone="warning" className="flex items-center gap-2 py-2">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Requiere WebGPU. Elige Kokoro q8, Supertonic o Piper.</span>
+            <M3Banner tone="warning" icon={AlertTriangle}>
+              Este modelo requiere WebGPU. Elige Kokoro q8, Supertonic o Piper.
             </M3Banner>
           )}
 
           {!isOnline && !isSelectedCachedOffline && !isSelectedLoaded && (
-            <M3Banner tone="warning" className="flex items-center gap-2 py-2">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Sin conexión: este modelo no está en caché.</span>
+            <M3Banner tone="warning" icon={AlertTriangle}>
+              Sin conexión: este modelo no está en la caché local.
             </M3Banner>
           )}
 
-          <div>
-            <div className="flex items-center justify-between text-xs font-medium text-md-on-surface-variant">
-              <label htmlFor="tts-speed-range">Velocidad</label>
-              <span className="font-mono tabular-nums text-md-on-surface">
-                {selectedProfile.supportsSpeedControl ? `${speed.toFixed(2)}x` : '1.00x'}
-              </span>
-            </div>
-            <input
-              id="tts-speed-range"
-              type="range"
-              min={0.75}
-              max={1.25}
-              step={0.05}
-              disabled={isBusy || !selectedProfile.supportsSpeedControl}
-              value={selectedProfile.supportsSpeedControl ? speed : 1.0}
-              onChange={(e) => onChangeSpeed(Number(e.target.value))}
-              className="mt-2 w-full accent-md-primary disabled:opacity-45"
-            />
-          </div>
+          <M3Slider
+            id="tts-speed-range"
+            label="Velocidad"
+            valueLabel={selectedProfile.supportsSpeedControl ? `${speed.toFixed(2)}x` : '1.00x'}
+            min={0.75}
+            max={1.25}
+            step={0.05}
+            disabled={isBusy || !selectedProfile.supportsSpeedControl}
+            value={selectedProfile.supportsSpeedControl ? speed : 1.0}
+            onChange={onChangeSpeed}
+            hint={
+              selectedProfile.supportsSpeedControl
+                ? undefined
+                : 'Este motor no permite ajustar la velocidad.'
+            }
+          />
 
-          <details className="border-t border-md-outline-variant/60 pt-3">
-            <summary className="cursor-pointer select-none text-xs font-medium text-md-on-surface-variant hover:text-md-on-surface">
-              Pausas y caché
+          <details className="group border-t border-md-outline-variant/70 pt-1">
+            <summary className="flex min-h-[40px] cursor-pointer list-none items-center justify-between gap-2 rounded-[var(--radius-md-sm)] text-[13px] font-medium text-md-on-surface-variant transition-colors hover:text-md-on-surface [&::-webkit-details-marker]:hidden">
+              <span>Pausas y caché</span>
+              <ChevronDown
+                aria-hidden="true"
+                className="h-4 w-4 transition-transform duration-[var(--duration-md-short)] group-open:rotate-180"
+              />
             </summary>
 
-            <div className="mt-3 space-y-3">
-              <div>
-                <div className="flex items-center justify-between text-xs text-md-on-surface-variant">
-                  <label htmlFor="tts-sentence-pause">Frase</label>
-                  <span className="font-mono tabular-nums text-md-on-surface">
-                    {segmentation.sentencePauseMs} ms
-                  </span>
-                </div>
-                <input
-                  id="tts-sentence-pause"
-                  type="range"
-                  min={0}
-                  max={800}
-                  step={20}
-                  disabled={isBusy}
-                  value={segmentation.sentencePauseMs}
-                  onChange={(e) =>
-                    onChangeSegmentation({
-                      ...segmentation,
-                      sentencePauseMs: Number(e.target.value),
-                    })
-                  }
-                  className="mt-1.5 w-full accent-md-primary disabled:opacity-45"
-                />
-              </div>
+            <div className="mt-2 space-y-3">
+              <M3Slider
+                id="tts-sentence-pause"
+                label="Pausa entre frases"
+                valueLabel={`${segmentation.sentencePauseMs} ms`}
+                min={0}
+                max={800}
+                step={20}
+                disabled={isBusy}
+                value={segmentation.sentencePauseMs}
+                onChange={(value) =>
+                  onChangeSegmentation({ ...segmentation, sentencePauseMs: value })
+                }
+              />
 
-              <div>
-                <div className="flex items-center justify-between text-xs text-md-on-surface-variant">
-                  <label htmlFor="tts-paragraph-pause">Párrafo</label>
-                  <span className="font-mono tabular-nums text-md-on-surface">
-                    {segmentation.paragraphPauseMs} ms
-                  </span>
-                </div>
-                <input
-                  id="tts-paragraph-pause"
-                  type="range"
-                  min={0}
-                  max={1400}
-                  step={50}
-                  disabled={isBusy}
-                  value={segmentation.paragraphPauseMs}
-                  onChange={(e) =>
-                    onChangeSegmentation({
-                      ...segmentation,
-                      paragraphPauseMs: Number(e.target.value),
-                    })
-                  }
-                  className="mt-1.5 w-full accent-md-primary disabled:opacity-45"
-                />
-              </div>
+              <M3Slider
+                id="tts-paragraph-pause"
+                label="Pausa entre párrafos"
+                valueLabel={`${segmentation.paragraphPauseMs} ms`}
+                min={0}
+                max={1400}
+                step={50}
+                disabled={isBusy}
+                value={segmentation.paragraphPauseMs}
+                onChange={(value) =>
+                  onChangeSegmentation({ ...segmentation, paragraphPauseMs: value })
+                }
+              />
 
               <M3SelectField
                 id="tts-segment-size"
-                label="Fragmento máx."
+                label="Fragmento máximo"
                 value={segmentation.maxCharsPerSegment}
                 disabled={isBusy}
                 onChange={(e) =>
@@ -249,9 +258,9 @@ export function TTSConfigPanel({
                   })
                 }
               >
-                <option value={160}>160 car.</option>
-                <option value={240}>240 car.</option>
-                <option value={320}>320 car.</option>
+                <option value={160}>160 caracteres</option>
+                <option value={240}>240 caracteres</option>
+                <option value={320}>320 caracteres</option>
               </M3SelectField>
 
               {segmentationChanged && (
@@ -259,73 +268,53 @@ export function TTSConfigPanel({
                   type="button"
                   disabled={isBusy}
                   onClick={() => onChangeSegmentation(DEFAULT_TTS_SEGMENTATION)}
-                  className="text-xs font-medium text-md-primary hover:underline disabled:opacity-45"
+                  className="text-xs font-semibold text-md-primary underline-offset-2 hover:underline disabled:opacity-45"
                 >
                   Restablecer pausas
                 </button>
               )}
 
-              <div className="space-y-2 border-t border-md-outline-variant/60 pt-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-md-on-surface-variant">Kokoro</span>
-                  <button
-                    type="button"
-                    onClick={onClearKokoroCache}
-                    disabled={isBusy || !cacheStatus || cacheStatus.kokoroBytes === 0}
-                    className="font-mono text-md-on-surface-variant hover:text-md-on-surface hover:underline disabled:opacity-40"
-                  >
-                    {cacheStatus ? `${formatBytes(cacheStatus.kokoroBytes)} · Borrar` : '—'}
-                  </button>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-md-on-surface-variant">Piper</span>
-                  <button
-                    type="button"
-                    onClick={onClearPiperCache}
-                    disabled={isBusy || !cacheStatus || cacheStatus.piperBytes === 0}
-                    className="font-mono text-md-on-surface-variant hover:text-md-on-surface hover:underline disabled:opacity-40"
-                  >
-                    {cacheStatus ? `${formatBytes(cacheStatus.piperBytes)} · Borrar` : '—'}
-                  </button>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-md-on-surface-variant">Pocket</span>
-                  <button
-                    type="button"
-                    onClick={onClearPocketCache}
-                    disabled={isBusy || !cacheStatus || cacheStatus.pocketBytes === 0}
-                    className="font-mono text-md-on-surface-variant hover:text-md-on-surface hover:underline disabled:opacity-40"
-                  >
-                    {cacheStatus ? `${formatBytes(cacheStatus.pocketBytes)} · Borrar` : '—'}
-                  </button>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-md-on-surface-variant">Supertonic</span>
-                  <button
-                    type="button"
-                    onClick={onClearSupertonicCache}
-                    disabled={isBusy || !cacheStatus || cacheStatus.supertonicBytes === 0}
-                    className="font-mono text-md-on-surface-variant hover:text-md-on-surface hover:underline disabled:opacity-40"
-                  >
-                    {cacheStatus ? `${formatBytes(cacheStatus.supertonicBytes)} · Borrar` : '—'}
-                  </button>
-                </div>
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-md-on-surface-variant">Total</span>
+              <ul className="space-y-0.5 border-t border-md-outline-variant/70 pt-2.5 text-xs">
+                <CacheRow
+                  label="Kokoro"
+                  bytes={cacheStatus ? cacheStatus.kokoroBytes : null}
+                  disabled={isBusy || !cacheStatus || cacheStatus.kokoroBytes === 0}
+                  onClear={onClearKokoroCache}
+                />
+                <CacheRow
+                  label="Piper"
+                  bytes={cacheStatus ? cacheStatus.piperBytes : null}
+                  disabled={isBusy || !cacheStatus || cacheStatus.piperBytes === 0}
+                  onClear={onClearPiperCache}
+                />
+                <CacheRow
+                  label="Pocket"
+                  bytes={cacheStatus ? cacheStatus.pocketBytes : null}
+                  disabled={isBusy || !cacheStatus || cacheStatus.pocketBytes === 0}
+                  onClear={onClearPocketCache}
+                />
+                <CacheRow
+                  label="Supertonic"
+                  bytes={cacheStatus ? cacheStatus.supertonicBytes : null}
+                  disabled={isBusy || !cacheStatus || cacheStatus.supertonicBytes === 0}
+                  onClear={onClearSupertonicCache}
+                />
+                <li className="flex items-center justify-between gap-2 border-t border-md-outline-variant/70 pt-1.5">
+                  <span className="font-medium text-md-on-surface-variant">Total</span>
                   <button
                     type="button"
                     onClick={onClearAllTtsCache}
                     disabled={isBusy || !cacheStatus || cacheStatus.totalTtsBytes === 0}
-                    className="font-medium text-md-error hover:underline disabled:opacity-40"
+                    className="m3-state rounded-[var(--radius-md-full)] px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums text-md-error transition-colors disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Vaciar ({cacheStatus ? formatBytes(cacheStatus.totalTtsBytes) : '0 B'})
                   </button>
-                </div>
-              </div>
+                </li>
+              </ul>
             </div>
           </details>
 
-          <div className="space-y-2 border-t border-md-outline-variant/60 pt-3.5">
+          <div className="space-y-2 border-t border-md-outline-variant/70 pt-4">
             {!isBusy ? (
               <M3Button
                 variant="filled"
@@ -367,23 +356,26 @@ export function TTSConfigPanel({
             </div>
           </div>
         </div>
-      </M3Surface>
+      </M3StepCard>
 
       {progress && (
-        <M3Surface tone="low" className="p-4">
+        <section
+          aria-label="Progreso de síntesis"
+          className="rounded-[var(--radius-md-lg)] bg-md-surface-container-low p-4"
+        >
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="flex min-w-0 items-center gap-2 font-medium text-md-on-surface">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-md-primary shrink-0" aria-hidden="true" />
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-md-primary" aria-hidden="true" />
               <span className="truncate">{progress.message}</span>
             </span>
-            <span className="font-mono tabular-nums text-md-on-surface shrink-0">
+            <span className="shrink-0 font-mono tabular-nums text-md-on-surface">
               {progress.progress}%
             </span>
           </div>
           <div className="mt-2.5">
             <M3LinearProgress value={progress.progress} ariaLabel="Generando voz" />
           </div>
-        </M3Surface>
+        </section>
       )}
     </aside>
   );

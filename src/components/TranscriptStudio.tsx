@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, Download, FileText, Volume2 } from 'lucide-react';
+import { Check, Copy, FileText, Volume2 } from 'lucide-react';
 import type { TranscriptChunk, TranscriptResult } from '../types/transcription';
 import {
   downloadTextFile,
@@ -8,7 +8,7 @@ import {
   generateVtt,
   stripExtension,
 } from '../utils/formatters';
-import { M3Banner, M3Button, M3SegmentedButtons } from './ui/m3';
+import { M3Banner, M3Button, M3EmptyState, M3SegmentedButtons } from './ui/m3';
 
 interface TranscriptStudioProps {
   result: TranscriptResult | null;
@@ -46,9 +46,10 @@ export function TranscriptStudio({
   }, [editableText]);
 
   const baseName = sourceFileName ? stripExtension(sourceFileName) : 'transcripcion';
+  const hasText = editableText.trim().length > 0;
 
   const handleCopy = async () => {
-    if (!editableText.trim()) return;
+    if (!hasText) return;
     try {
       await navigator.clipboard.writeText(editableText);
       setCopied(true);
@@ -66,7 +67,7 @@ export function TranscriptStudio({
   };
 
   const handleDownloadTxt = () => {
-    if (!editableText.trim()) return;
+    if (!hasText) return;
     downloadTextFile(editableText, `${baseName}.txt`, 'text/plain;charset=utf-8');
   };
 
@@ -83,28 +84,37 @@ export function TranscriptStudio({
   return (
     <section
       aria-label="Transcripción"
-      className="flex h-full min-h-[480px] flex-col rounded-[var(--radius-md-lg)] border border-md-outline-variant/80 bg-md-surface-container-lowest"
+      className="flex h-full min-h-[520px] min-w-0 flex-col overflow-hidden rounded-[var(--radius-md-lg)] border border-md-outline-variant bg-md-surface-container-lowest"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-md-outline-variant/60 px-4 py-3 sm:px-5">
-        <M3SegmentedButtons
-          ariaLabel="Vista de transcripción"
-          value={activeView}
-          onChange={setViewMode}
-          options={[
-            { value: 'continuous', label: 'Continuo' },
-            { value: 'segments', label: 'Segmentos', disabled: !hasChunks },
-          ]}
-        />
+      <header className="border-b border-md-outline-variant px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-baseline gap-2.5">
+            <h2 className="md-typescale-title-medium shrink-0 text-md-on-surface">Transcripción</h2>
+            {sourceFileName && (
+              <span
+                className="min-w-0 truncate rounded-[var(--radius-md-sm)] bg-md-surface-container px-2 py-0.5 font-mono text-[11px] text-md-on-surface-variant"
+                title={sourceFileName}
+              >
+                {sourceFileName}
+              </span>
+            )}
+          </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <M3Button
-            variant="outlined"
-            size="sm"
-            onClick={handleCopy}
-            disabled={!editableText.trim()}
-          >
+          <M3SegmentedButtons
+            ariaLabel="Vista de transcripción"
+            value={activeView}
+            onChange={setViewMode}
+            options={[
+              { value: 'continuous', label: 'Continuo' },
+              { value: 'segments', label: 'Segmentos', disabled: !hasChunks },
+            ]}
+          />
+        </div>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <M3Button variant="outlined" size="sm" onClick={handleCopy} disabled={!hasText}>
             {copied ? (
-              <Check className="h-3.5 w-3.5 text-md-success" aria-hidden="true" />
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
             ) : (
               <Copy className="h-3.5 w-3.5" aria-hidden="true" />
             )}
@@ -115,10 +125,11 @@ export function TranscriptStudio({
             variant="outlined"
             size="sm"
             onClick={handleDownloadTxt}
-            disabled={!editableText.trim()}
+            disabled={!hasText}
+            aria-label="Descargar transcripción en TXT"
+            title="Descargar TXT"
           >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>TXT</span>
+            TXT
           </M3Button>
 
           <M3Button
@@ -126,8 +137,10 @@ export function TranscriptStudio({
             size="sm"
             onClick={handleDownloadSrt}
             disabled={!hasChunks}
+            aria-label="Descargar subtítulos en SRT"
+            title="Descargar SRT"
           >
-            <span>SRT</span>
+            SRT
           </M3Button>
 
           <M3Button
@@ -135,8 +148,10 @@ export function TranscriptStudio({
             size="sm"
             onClick={handleDownloadVtt}
             disabled={!hasChunks}
+            aria-label="Descargar subtítulos en VTT"
+            title="Descargar VTT"
           >
-            <span>VTT</span>
+            VTT
           </M3Button>
 
           {onPracticeInTts && (
@@ -144,27 +159,28 @@ export function TranscriptStudio({
               variant="tonal"
               size="sm"
               onClick={() => onPracticeInTts(editableText)}
-              disabled={!editableText.trim()}
+              disabled={!hasText}
+              title="Llevar el texto al estudio de voz"
+              className="ml-auto"
             >
               <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Voz</span>
+              <span>Practicar</span>
             </M3Button>
           )}
         </div>
-      </div>
+      </header>
 
       {!result && !editableText ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-6 py-16 text-center">
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-md-surface-container text-md-on-surface-variant">
-            <FileText className="h-5 w-5" aria-hidden="true" />
-          </div>
-          <p className="text-sm text-md-on-surface-variant">La transcripción aparecerá aquí.</p>
-        </div>
+        <M3EmptyState
+          icon={FileText}
+          title="Aún no hay transcripción"
+          description="Carga un MP3 o MP4, ajusta el modelo y pulsa Transcribir. El texto aparecerá aquí listo para editar y exportar."
+        />
       ) : activeView === 'continuous' ? (
         <div className="flex flex-1 flex-col p-4 sm:p-5">
-          {result && !editableText.trim() && (
-            <M3Banner tone="warning" className="mb-3 py-2">
-              Sin voz detectada.
+          {result && !hasText && (
+            <M3Banner tone="warning" className="mb-3">
+              No se detectó voz en el audio. Prueba con otro idioma o modelo.
             </M3Banner>
           )}
           <textarea
@@ -173,20 +189,21 @@ export function TranscriptStudio({
             onChange={(e) => onChangeText(e.target.value)}
             spellCheck={false}
             placeholder="La transcripción aparecerá aquí…"
-            className="min-h-[380px] w-full flex-1 resize-y rounded-[var(--radius-md-sm)] bg-transparent p-1 text-[15px] leading-[1.75] text-md-on-surface placeholder:text-md-on-surface-variant/55 focus:outline-none"
+            className="md-typescale-body-large min-h-[380px] w-full flex-1 resize-y rounded-[var(--radius-md-sm)] bg-transparent text-[15.5px] leading-[1.8] text-md-on-surface placeholder:text-md-on-surface-variant/60 focus:outline-none sm:text-base"
           />
         </div>
       ) : (
-        <div className="max-h-[560px] flex-1 overflow-y-auto divide-y divide-md-outline-variant/50 px-4 sm:px-5">
+        <div className="max-h-[600px] flex-1 divide-y divide-md-outline-variant overflow-y-auto px-3 sm:px-4">
           {editableChunks.map((chunk) => (
             <div
               key={chunk.id}
-              className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-start sm:gap-4"
+              className="flex flex-col gap-2 rounded-[var(--radius-md-sm)] px-1 py-3.5 sm:flex-row sm:items-start sm:gap-4"
             >
               <button
                 type="button"
                 onClick={() => onSeekTo(chunk.start)}
-                className="shrink-0 self-start rounded-full bg-md-secondary-container px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums text-md-on-secondary-container transition-colors hover:bg-md-primary-container hover:text-md-on-primary-container whitespace-nowrap"
+                title="Reproducir desde este punto"
+                className="m3-state shrink-0 self-start rounded-[var(--radius-md-full)] bg-md-secondary-container px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums text-md-on-secondary-container whitespace-nowrap"
               >
                 {formatTimestampShort(chunk.start)} – {formatTimestampShort(chunk.end)}
               </button>
@@ -196,23 +213,26 @@ export function TranscriptStudio({
                 rows={Math.max(1, Math.ceil(chunk.text.length / 68))}
                 onChange={(e) => onChangeChunkText(chunk.id, e.target.value)}
                 spellCheck={false}
-                className="w-full resize-none rounded-[var(--radius-md-sm)] bg-transparent px-1.5 py-0.5 text-[15px] leading-[1.65] text-md-on-surface focus:bg-md-surface-container-low focus:outline-none"
+                className="w-full resize-none rounded-[var(--radius-md-sm)] bg-transparent px-1.5 py-0.5 text-[15.5px] leading-[1.7] text-md-on-surface focus:bg-md-surface-container-low focus:outline-none sm:text-base"
               />
             </div>
           ))}
         </div>
       )}
 
-      {(editableText.trim() || hasChunks) && (
-        <div className="flex items-center gap-2 border-t border-md-outline-variant/50 px-4 py-2.5 font-mono text-[11px] tabular-nums text-md-on-surface-variant sm:px-5">
+      {(hasText || hasChunks) && (
+        <footer className="flex items-center gap-2 border-t border-md-outline-variant px-4 py-2.5 font-mono text-[11px] tabular-nums text-md-on-surface-variant sm:px-5">
           <span>{stats.words} palabras</span>
           {hasChunks && (
             <>
               <span aria-hidden="true">·</span>
-              <span>{editableChunks.length} segmentos</span>
+              <span>
+                {editableChunks.length} {editableChunks.length === 1 ? 'segmento' : 'segmentos'}
+              </span>
             </>
           )}
-        </div>
+          <span className="ml-auto hidden sm:inline">Editable antes de exportar</span>
+        </footer>
       )}
     </section>
   );

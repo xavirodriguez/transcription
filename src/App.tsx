@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, ShieldCheck } from 'lucide-react';
 import { ConfigurationPanel } from './components/ConfigurationPanel';
 import { LiveTranslationStudio } from './components/LiveTranslationStudio';
 import { MediaDropzone } from './components/MediaDropzone';
@@ -7,6 +7,7 @@ import { ProcessingStatus } from './components/ProcessingStatus';
 import { TopBar, type WorkspaceTab } from './components/TopBar';
 import { TranscriptStudio } from './components/TranscriptStudio';
 import { TTSWorkspace } from './components/TTSWorkspace';
+import { WorkspaceHeader } from './components/WorkspaceHeader';
 import { M3Banner, M3Button } from './components/ui/m3';
 import {
   clearUserModelOverride,
@@ -339,7 +340,7 @@ export default function App() {
   const showStatusRow = !isOnline || (swState.needRefresh && !deferSwReload);
 
   return (
-    <div className="min-h-screen bg-md-surface text-md-on-surface pb-safe">
+    <div className="min-h-screen bg-md-surface text-md-on-surface">
       <input
         ref={fileInputRef}
         type="file"
@@ -356,12 +357,12 @@ export default function App() {
         isProcessing={isProcessing || isLiveActive}
       />
 
-      <main className="mx-auto max-w-[1160px] px-4 py-5 sm:px-6 sm:py-7">
+      <main className="mx-auto w-full max-w-[1200px] px-4 pb-[calc(92px+env(safe-area-inset-bottom))] pt-5 sm:px-6 md:pb-12 md:pt-7">
         {showStatusRow && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-5 flex flex-wrap items-center gap-2">
             {!isOnline && (
               <M3Banner tone="warning" className="py-1.5">
-                Sin conexión
+                Sin conexión. Los modelos ya descargados siguen disponibles.
               </M3Banner>
             )}
             {swState.needRefresh && !deferSwReload && (
@@ -381,11 +382,23 @@ export default function App() {
         <div
           className={
             activeTab === 'stt'
-              ? 'grid grid-cols-1 items-start gap-5 lg:grid-cols-[328px_1fr]'
+              ? 'grid grid-cols-1 items-start gap-5 md:grid-cols-[320px_minmax(0,1fr)] lg:grid-cols-[344px_minmax(0,1fr)] lg:gap-6'
               : 'hidden'
           }
         >
-          <div className="space-y-4">
+          <WorkspaceHeader
+            className="col-span-full"
+            overline="Módulo 01 · Transcripción"
+            title="Transcribir"
+            description="Convierte MP3 y MP4 en texto editable con Whisper, sin salir del navegador."
+          >
+            <span className="hidden items-center gap-1.5 rounded-[var(--radius-md-full)] bg-md-surface-container px-3.5 py-1.5 text-xs font-medium text-md-on-surface-variant md:inline-flex">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              Se procesa en tu dispositivo
+            </span>
+          </WorkspaceHeader>
+
+          <div className="min-w-0 space-y-4">
             <MediaDropzone
               media={media}
               mediaError={mediaError}
@@ -433,6 +446,12 @@ export default function App() {
         </div>
 
         <div className={activeTab === 'live' ? '' : 'hidden'}>
+          <WorkspaceHeader
+            className="mb-5 md:mb-6"
+            overline="Módulo 02 · Traducción en vivo"
+            title="En directo"
+            description="Captura el micrófono y lee la traducción al inglés a medida que hablas."
+          />
           <LiveTranslationStudio
             webgpuAvailable={webgpuAvailable}
             isActiveTab={activeTab === 'live'}
@@ -442,12 +461,20 @@ export default function App() {
         </div>
 
         {activeTab === 'tts' && (
-          <TTSWorkspace
-            webgpuAvailable={webgpuAvailable}
-            incomingTextRequest={incomingTtsRequest}
-            isMobile={deviceRecommendation.isMobile}
-            onBusyChange={setIsTtsBusy}
-          />
+          <>
+            <WorkspaceHeader
+              className="mb-5 md:mb-6"
+              overline="Módulo 03 · Síntesis de voz"
+              title="Voz (FR)"
+              description="Genera voz francesa con motores locales y practica con lectura o dictado."
+            />
+            <TTSWorkspace
+              webgpuAvailable={webgpuAvailable}
+              incomingTextRequest={incomingTtsRequest}
+              isMobile={deviceRecommendation.isMobile}
+              onBusyChange={setIsTtsBusy}
+            />
+          </>
         )}
       </main>
     </div>

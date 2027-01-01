@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { Download, Eye, FileUp, Loader2, Play, Repeat, Square, Trash2 } from 'lucide-react';
+import {
+  AudioLines,
+  Download,
+  Eye,
+  FileUp,
+  Loader2,
+  Play,
+  Repeat,
+  Square,
+  Trash2,
+} from 'lucide-react';
 import { TTS_MAX_LONG_CHARS, TTS_STUDY_PRESETS } from '../constants/ttsProfiles';
 import { buildTakeFilename } from '../services/audioExportService';
 import type {
@@ -19,7 +29,15 @@ import {
 import { segmentTextDeterministically } from '../utils/textSegmentation';
 import { AudioExportPanel } from './AudioExportPanel';
 import { DictationExercise } from './DictationExercise';
-import { M3Banner, M3Button, M3SegmentedButtons } from './ui/m3';
+import { M3AudioPlayer } from './ui/M3AudioPlayer';
+import {
+  M3Banner,
+  M3Button,
+  M3Chip,
+  M3EmptyState,
+  M3IconButton,
+  M3SegmentedButtons,
+} from './ui/m3';
 
 interface TTSStudioProps {
   text: string;
@@ -212,8 +230,8 @@ export function TTSStudio({
 
   return (
     <section
-      aria-label="Texto a voz"
-      className="min-w-0 flex flex-col rounded-[var(--radius-md-lg)] border border-md-outline-variant/80 bg-md-surface-container-lowest"
+      aria-label="Estudio de voz"
+      className="flex min-w-0 flex-col overflow-hidden rounded-[var(--radius-md-lg)] border border-md-outline-variant bg-md-surface-container-lowest"
     >
       <input
         ref={fileInputRef}
@@ -224,37 +242,32 @@ export function TTSStudio({
         aria-label="Importar archivo de texto"
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-md-outline-variant/60 px-4 py-3 sm:px-5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {TTS_STUDY_PRESETS.map((preset) => {
-            const selected = text.trim() === preset.text.trim();
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                disabled={isBusy}
-                onClick={() => onSelectPreset(preset.text)}
-                className={`min-h-[32px] rounded-full border px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
-                  selected
-                    ? 'border-md-primary/30 bg-md-primary-container text-md-on-primary-container'
-                    : 'border-md-outline-variant bg-transparent text-md-on-surface-variant hover:bg-md-surface-container hover:text-md-on-surface'
-                }`}
-              >
-                {preset.label}
-              </button>
-            );
-          })}
+      <header className="flex flex-col gap-3 border-b border-md-outline-variant px-4 py-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          <h2 className="md-typescale-title-medium mr-1 shrink-0 text-md-on-surface">Texto</h2>
+          {TTS_STUDY_PRESETS.map((preset) => (
+            <M3Chip
+              key={preset.id}
+              selected={text.trim() === preset.text.trim()}
+              disabled={isBusy}
+              onClick={() => onSelectPreset(preset.text)}
+            >
+              {preset.label}
+            </M3Chip>
+          ))}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <M3Button
             variant="outlined"
             size="sm"
             disabled={isBusy}
             onClick={() => fileInputRef.current?.click()}
+            aria-label="Importar texto desde un archivo TXT o MD"
+            title="Importar TXT o MD"
           >
-            <FileUp className="h-3 w-3" aria-hidden="true" />
-            <span>TXT</span>
+            <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Importar</span>
           </M3Button>
           {text.length > 0 && (
             <M3Button variant="text" size="sm" disabled={isBusy} onClick={onClearText}>
@@ -262,12 +275,17 @@ export function TTSStudio({
             </M3Button>
           )}
         </div>
-      </div>
+      </header>
 
       <div className="p-4 sm:p-5">
         {maskEditor ? (
-          <div className="flex min-h-[144px] flex-col items-center justify-center rounded-[var(--radius-md-md)] border border-dashed border-md-outline/50 bg-md-surface-container-low px-4 py-6 text-center">
-            <p className="text-xs font-medium text-md-on-surface-variant">Texto oculto (dictado)</p>
+          <div className="flex min-h-[160px] flex-col items-center justify-center rounded-[var(--radius-md-md)] border border-dashed border-md-outline bg-md-surface-container-low px-4 py-6 text-center">
+            <p className="md-typescale-body-medium font-medium text-md-on-surface-variant">
+              Texto oculto para el dictado
+            </p>
+            <p className="md-typescale-body-small mt-0.5 text-md-on-surface-variant">
+              Escucha el audio y escribe lo que oigas. Después podrás comprobarlo.
+            </p>
             <M3Button
               variant="outlined"
               size="sm"
@@ -275,7 +293,7 @@ export function TTSStudio({
               onClick={() => setHideEditorInDictation(false)}
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Mostrar</span>
+              <span>Mostrar texto</span>
             </M3Button>
           </div>
         ) : (
@@ -287,26 +305,38 @@ export function TTSStudio({
             rows={6}
             spellCheck={false}
             placeholder="Escribe o pega texto en francés…"
-            className="w-full resize-y rounded-[var(--radius-md-md)] border border-md-outline-variant bg-md-surface-container-low/60 p-3.5 text-[15px] leading-[1.75] text-md-on-surface placeholder:text-md-on-surface-variant/55 focus:border-md-primary focus:bg-md-surface-container-lowest focus:outline-none"
+            className="md-typescale-body-large min-h-[168px] w-full resize-y rounded-[var(--radius-md-md)] border border-md-outline bg-md-surface-container-low p-3.5 text-[15.5px] leading-[1.8] text-md-on-surface transition-colors duration-[var(--duration-md-short)] placeholder:text-md-on-surface-variant/60 focus:border-md-primary focus:bg-md-surface-container-lowest focus:outline-none sm:text-base"
           />
         )}
 
-        <div className="mt-2 flex items-center justify-end font-mono text-[11px] tabular-nums text-md-on-surface-variant">
-          <span className={stats.isOverLimit ? 'font-semibold text-md-error' : ''}>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="md-typescale-body-small text-md-on-surface-variant">
+            {stats.segments.length > 0
+              ? `${stats.segments.length} ${stats.segments.length === 1 ? 'fragmento' : 'fragmentos'} para sintetizar`
+              : 'El texto se divide en fragmentos antes de sintetizar.'}
+          </span>
+          <span
+            className={`font-mono text-[11px] tabular-nums ${
+              stats.isOverLimit ? 'font-semibold text-md-error' : 'text-md-on-surface-variant'
+            }`}
+          >
             {stats.chars} / {TTS_MAX_LONG_CHARS}
           </span>
         </div>
 
         {errorState && (
-          <M3Banner tone="error" role="alert" className="mt-3 p-3">
-            <p className="font-medium">{errorState.message}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
+          <M3Banner tone="error" role="alert" className="mt-3">
+            <p className="md-typescale-body-medium font-semibold">{errorState.message}</p>
+            {errorState.suggestedAction && (
+              <p className="md-typescale-body-small mt-0.5 opacity-90">{errorState.suggestedAction}</p>
+            )}
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 empty:hidden">
               {(errorState.code === 'CACHE_CORRUPTED' || errorState.code === 'DOWNLOAD_FAILED') && (
                 <M3Button
                   variant="outlined"
                   size="sm"
                   onClick={onRecoverClearCurrentEngineCache}
-                  className="border-md-error/30 bg-md-surface-container-lowest text-md-error"
+                  className="border-current text-current"
                 >
                   Limpiar caché
                 </M3Button>
@@ -316,7 +346,7 @@ export function TTSStudio({
                   variant="outlined"
                   size="sm"
                   onClick={() => onRecoverSwitchProfile('kokoro-wasm-q8')}
-                  className="border-md-error/30 bg-md-surface-container-lowest text-md-error"
+                  className="border-current text-current"
                 >
                   Usar Kokoro q8
                 </M3Button>
@@ -331,7 +361,7 @@ export function TTSStudio({
                       variant="outlined"
                       size="sm"
                       onClick={onRecoverDisposeMemory}
-                      className="border-md-error/30 bg-md-surface-container-lowest text-md-error"
+                      className="border-current text-current"
                     >
                       Liberar memoria
                     </M3Button>
@@ -340,7 +370,7 @@ export function TTSStudio({
                     variant="outlined"
                     size="sm"
                     onClick={() => onRecoverSwitchProfile('piper-wasm-siwis')}
-                    className="border-md-error/30 bg-md-surface-container-lowest text-md-error"
+                    className="border-current text-current"
                   >
                     Usar Piper
                   </M3Button>
@@ -351,12 +381,16 @@ export function TTSStudio({
         )}
       </div>
 
-      {currentTake && (
-        <div className="space-y-4 border-t border-md-outline-variant/60 p-4 sm:p-5">
+      {currentTake ? (
+        <div className="space-y-4 border-t border-md-outline-variant p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-xs tabular-nums text-md-on-surface-variant">
-              {currentTake.profileLabel} · {currentTake.durationSeconds.toFixed(1)} s
-            </span>
+            <div className="flex min-w-0 items-baseline gap-3">
+              <h2 className="md-typescale-title-medium shrink-0 text-md-on-surface">Resultado</h2>
+              <span className="truncate font-mono text-[11px] tabular-nums text-md-on-surface-variant">
+                {currentTake.profileLabel} · {currentTake.durationSeconds.toFixed(1)} s ·{' '}
+                {formatBytes(currentTake.wavSizeBytes)}
+              </span>
+            </div>
 
             <div className="flex items-center gap-1.5">
               <M3Button
@@ -364,6 +398,8 @@ export function TTSStudio({
                 size="sm"
                 disabled={!currentTake.segments?.length}
                 onClick={() => handleDownloadSubtitles(currentTake, 'srt')}
+                aria-label="Descargar subtítulos en SRT"
+                title="Descargar SRT"
               >
                 SRT
               </M3Button>
@@ -372,22 +408,25 @@ export function TTSStudio({
                 size="sm"
                 disabled={!currentTake.segments?.length}
                 onClick={() => handleDownloadSubtitles(currentTake, 'vtt')}
+                aria-label="Descargar subtítulos en VTT"
+                title="Descargar VTT"
               >
                 VTT
               </M3Button>
             </div>
           </div>
 
-          <audio
-            ref={audioRef}
-            src={currentTake.audioUrl}
-            controls
-            onTimeUpdate={handleAudioTimeUpdate}
-            onEnded={handleAudioEnded}
-            className="w-full"
-          />
+          <div className="rounded-[var(--radius-md-md)] bg-md-surface-container-low px-3.5 py-3">
+            <M3AudioPlayer
+              src={currentTake.audioUrl}
+              audioRef={audioRef}
+              onTimeUpdate={handleAudioTimeUpdate}
+              onEnded={handleAudioEnded}
+              label="voz generada"
+            />
+          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <M3SegmentedButtons
               ariaLabel="Velocidad de reproducción"
               value={playbackRate}
@@ -410,21 +449,22 @@ export function TTSStudio({
           </div>
 
           {studyMode === 'reading' && currentTake.segments && currentTake.segments.length > 0 && (
-            <div className="max-h-60 divide-y divide-md-outline-variant/50 overflow-y-auto rounded-[var(--radius-md-md)] border border-md-outline-variant/70">
+            <div className="max-h-60 divide-y divide-md-outline-variant/70 overflow-y-auto rounded-[var(--radius-md-md)] border border-md-outline-variant">
               {currentTake.segments.map((seg) => {
                 const isActive = activeSegmentIndex === seg.index;
                 const isLooped = loopSegmentIndex === seg.index;
                 return (
                   <div
                     key={seg.index}
-                    className={`flex flex-wrap items-start justify-between gap-2.5 px-3.5 py-2.5 transition-colors ${
-                      isActive ? 'bg-md-primary-container/50' : 'bg-md-surface-container-lowest'
+                    className={`flex flex-wrap items-start justify-between gap-2.5 px-3.5 py-2.5 transition-colors duration-[var(--duration-md-short)] ${
+                      isActive ? 'bg-md-primary-container/60' : 'bg-md-surface-container-lowest'
                     }`}
                   >
                     <button
                       type="button"
                       onClick={() => handleSeekSegment(seg.index, seg.startSec)}
-                      className="shrink-0 rounded-full bg-md-secondary-container px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-md-on-secondary-container hover:bg-md-primary-container hover:text-md-on-primary-container whitespace-nowrap"
+                      title="Reproducir desde este fragmento"
+                      className="m3-state shrink-0 rounded-[var(--radius-md-full)] bg-md-secondary-container px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums text-md-on-secondary-container whitespace-nowrap"
                     >
                       {formatTimestampShort(seg.startSec)}
                     </button>
@@ -438,19 +478,14 @@ export function TTSStudio({
                       {seg.text}
                     </p>
 
-                    <button
-                      type="button"
-                      onClick={() => handleToggleLoopSegment(seg.index, seg.startSec)}
+                    <M3IconButton
+                      icon={Repeat}
+                      label={isLooped ? 'Detener repetición' : 'Repetir fragmento'}
+                      variant={isLooped ? 'filled' : 'outlined'}
+                      size="sm"
                       aria-pressed={isLooped}
-                      aria-label={isLooped ? 'Detener repetición' : 'Repetir fragmento'}
-                      className={`inline-flex items-center rounded-full border p-1.5 transition-colors shrink-0 ${
-                        isLooped
-                          ? 'border-md-primary bg-md-primary text-md-on-primary'
-                          : 'border-md-outline-variant bg-md-surface-container-low text-md-on-surface-variant hover:bg-md-surface-container hover:text-md-on-surface'
-                      }`}
-                    >
-                      <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                      onClick={() => handleToggleLoopSegment(seg.index, seg.startSec)}
+                    />
                   </div>
                 );
               })}
@@ -490,20 +525,28 @@ export function TTSStudio({
             onClearExportFeedback={onClearExportFeedback}
           />
         </div>
+      ) : (
+        <div className="flex border-t border-md-outline-variant">
+          <M3EmptyState
+            icon={AudioLines}
+            title="Sin audio todavía"
+            description="Escribe o elige un texto en francés y pulsa Generar voz. El reproductor, los fragmentos y las opciones de exportación aparecerán aquí."
+          />
+        </div>
       )}
 
       {history.length > 0 && (
-        <div className="border-t border-md-outline-variant/60 px-4 py-3.5 sm:px-5">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-medium text-md-on-surface-variant">
+        <div className="border-t border-md-outline-variant px-4 py-3.5 sm:px-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="md-typescale-title-small text-md-on-surface-variant">
               Historial ({history.length})
-            </span>
-            <M3Button variant="text" size="sm" onClick={onClearHistory} className="-mr-2 px-2">
+            </h2>
+            <M3Button variant="text" size="sm" onClick={onClearHistory} className="-mr-2 px-2.5">
               Vaciar
             </M3Button>
           </div>
 
-          <ul className="mt-1.5 divide-y divide-md-outline-variant/45">
+          <ul className="mt-1 divide-y divide-md-outline-variant/70">
             {history.map((item) => {
               const isSelected = currentTake?.id === item.id;
               const isRowExporting = isExportActive && exportState.activeTakeId === item.id;
@@ -516,11 +559,12 @@ export function TTSStudio({
                   <button
                     type="button"
                     onClick={() => onSelectTake(item)}
+                    aria-current={isSelected ? 'true' : undefined}
                     className="min-w-0 flex-1 text-left"
                   >
                     <p
                       className={`truncate text-sm ${
-                        isSelected ? 'font-medium text-md-primary' : 'text-md-on-surface'
+                        isSelected ? 'font-semibold text-md-primary' : 'text-md-on-surface'
                       }`}
                     >
                       {item.text}
@@ -530,51 +574,57 @@ export function TTSStudio({
                     </p>
                   </button>
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
+                  <div className="flex shrink-0 items-center gap-1">
+                    <M3IconButton
+                      icon={Play}
+                      label="Cargar toma"
+                      variant="outlined"
+                      size="sm"
                       onClick={() => onSelectTake(item)}
-                      aria-label="Cargar toma"
-                      className="rounded-full border border-md-outline-variant bg-md-surface-container-low p-1.5 text-md-on-surface hover:bg-md-surface-container"
-                    >
-                      <Play className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
+                    />
+                    <M3Button
+                      variant="outlined"
+                      size="sm"
                       onClick={() => onDownloadTakeWav(item)}
-                      className="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-md-outline-variant bg-md-surface-container-low px-2.5 py-0.5 text-[11px] font-medium text-md-on-surface hover:bg-md-surface-container"
+                      aria-label="Descargar WAV"
+                      title="Descargar WAV"
+                      className="px-2.5"
                     >
                       <Download className="h-3 w-3" aria-hidden="true" />
                       <span>WAV</span>
-                    </button>
+                    </M3Button>
                     {isRowExporting ? (
-                      <button
-                        type="button"
+                      <M3Button
+                        variant="danger-tonal"
+                        size="sm"
                         onClick={onCancelMp3}
-                        className="inline-flex min-h-[30px] items-center gap-1 rounded-full bg-md-error-container px-2.5 py-0.5 text-[11px] font-medium text-md-on-error-container"
+                        aria-label="Cancelar exportación MP3"
+                        className="px-2.5"
                       >
                         <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                         <Square className="h-2.5 w-2.5" aria-hidden="true" />
-                      </button>
+                      </M3Button>
                     ) : (
-                      <button
-                        type="button"
+                      <M3Button
+                        variant="outlined"
+                        size="sm"
                         disabled={isExportActive || isBusy}
                         onClick={() => onExportOrDownloadMp3(item)}
-                        className="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-md-outline-variant bg-md-surface-container-low px-2.5 py-0.5 text-[11px] font-medium text-md-on-surface hover:bg-md-surface-container disabled:opacity-45"
+                        aria-label="Exportar MP3"
+                        title="Exportar MP3"
+                        className="px-2.5"
                       >
                         <Download className="h-3 w-3" aria-hidden="true" />
                         <span>MP3</span>
-                      </button>
+                      </M3Button>
                     )}
-                    <button
-                      type="button"
-                      aria-label="Eliminar toma"
+                    <M3IconButton
+                      icon={Trash2}
+                      label="Eliminar toma"
+                      variant="standard"
+                      size="sm"
                       onClick={() => onDeleteTake(item.id)}
-                      className="rounded-full p-1.5 text-md-on-surface-variant hover:bg-md-surface-container hover:text-md-error"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                    />
                   </div>
                 </li>
               );
