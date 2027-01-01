@@ -44,10 +44,7 @@ export function DictationExercise({
 
   return (
     <div className="mt-3 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#52525B]">
-        <span>
-          Escucha el audio, repite fragmentos en bucle si lo necesitas y escribe en francés lo que oigas.
-        </span>
+      <div className="flex flex-wrap items-center justify-end gap-3 text-xs text-[#52525B]">
 
         <div className="flex flex-wrap items-center gap-3">
           <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[#3F3F46]">

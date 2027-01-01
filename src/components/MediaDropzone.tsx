@@ -1,5 +1,5 @@
 import { useState, type DragEvent, type RefObject } from 'react';
-import { FileAudio, FileVideo, RefreshCw, Upload, AlertTriangle } from 'lucide-react';
+import { AlertTriangle, FileAudio, FileVideo, RefreshCw, Upload } from 'lucide-react';
 import { MAX_RECOMMENDED_FILE_BYTES } from '../constants/models';
 import type { MediaFileInfo } from '../types/transcription';
 import { formatBytes, formatDuration } from '../utils/formatters';
@@ -54,39 +54,29 @@ export function MediaDropzone({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`rounded-xl border border-dashed bg-white px-6 py-10 text-center transition-colors ${
+        className={`rounded-xl border border-dashed bg-white px-5 py-7 text-center transition-colors ${
           isDragging
             ? 'border-[#1D4ED8] bg-[#1D4ED8]/[0.03]'
             : 'border-[#D4D4CE] hover:border-[#A1A19A]'
         }`}
       >
-        <div className="mx-auto flex max-w-md flex-col items-center">
-          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] text-[#18181B]">
-            <Upload className="h-5 w-5" aria-hidden="true" />
-          </div>
-          <h2 className="text-base font-semibold text-[#18181B]">
-            Selecciona o arrastra un archivo MP3 o MP4
-          </h2>
-          <p className="mt-1.5 text-sm text-[#52525B]">
-            El audio se extrae, normaliza a PCM de 16 kHz y transcribe directamente en tu navegador.
-          </p>
+        <div className="mx-auto flex flex-col items-center">
+          <Upload className="mb-2.5 h-5 w-5 text-[#52525B]" aria-hidden="true" />
+          <p className="text-sm font-medium text-[#18181B]">MP3 o MP4</p>
           <button
             type="button"
             onClick={onTriggerFilePicker}
-            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#1D4ED8] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8] whitespace-nowrap shrink-0"
+            className="mt-3.5 inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#D4D4CE] bg-[#FAF9F6] px-4 py-2 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F0EFEA] whitespace-nowrap shrink-0 sm:min-h-[38px]"
           >
-            Elegir archivo MP3 o MP4
+            Elegir archivo
           </button>
-          <p className="mt-3 text-xs text-[#71717A]">
-            Formatos admitidos: audio .mp3 y vídeo .mp4 · Sin subida a servidores
-          </p>
 
           {mediaError && (
             <div
               role="alert"
-              className="mt-4 flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-left text-sm text-[#991B1B]"
+              className="mt-3 flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-left text-xs text-[#991B1B]"
             >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{mediaError}</span>
             </div>
           )}
@@ -100,30 +90,22 @@ export function MediaDropzone({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`rounded-xl border bg-white p-5 transition-colors ${
+      className={`rounded-xl border bg-white p-4 transition-colors ${
         isDragging ? 'border-[#1D4ED8]' : 'border-[#E5E4DF]'
       }`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 items-start gap-3.5">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] text-[#18181B]">
-            {media.format === 'mp4' ? (
-              <FileVideo className="h-5 w-5" aria-hidden="true" />
-            ) : (
-              <FileAudio className="h-5 w-5" aria-hidden="true" />
-            )}
-          </div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          {media.format === 'mp4' ? (
+            <FileVideo className="h-4 w-4 shrink-0 text-[#52525B]" aria-hidden="true" />
+          ) : (
+            <FileAudio className="h-4 w-4 shrink-0 text-[#52525B]" aria-hidden="true" />
+          )}
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold text-[#18181B]" title={media.name}>
-              {media.name}
-            </h2>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#52525B] font-mono tabular-nums">
-              <span>{media.format.toUpperCase()}</span>
-              <span aria-hidden="true">·</span>
-              <span>{formatBytes(media.sizeBytes)}</span>
-              <span aria-hidden="true">·</span>
-              <span>Duración {formatDuration(media.durationSeconds)}</span>
-            </div>
+            <p className="truncate text-sm font-medium text-[#18181B]">{media.name}</p>
+            <p className="font-mono text-[11px] tabular-nums text-[#71717A]">
+              {formatBytes(media.sizeBytes)} · {formatDuration(media.durationSeconds)}
+            </p>
           </div>
         </div>
 
@@ -131,21 +113,21 @@ export function MediaDropzone({
           type="button"
           onClick={onTriggerFilePicker}
           disabled={isProcessing}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F2F1EC] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+          className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[#E5E4DF] bg-[#FAF9F6] px-2.5 py-1 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F2F1EC] disabled:opacity-50 whitespace-nowrap shrink-0"
         >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Cambiar archivo</span>
+          <RefreshCw className="h-3 w-3" aria-hidden="true" />
+          <span>Cambiar</span>
         </button>
       </div>
 
-      <div className="mt-4 border-t border-[#F0EFEA] pt-4">
+      <div className="mt-3">
         {media.format === 'mp4' ? (
           <video
             ref={mediaElementRef as RefObject<HTMLVideoElement | null>}
             src={media.objectUrl}
             controls
             preload="metadata"
-            className="max-h-56 w-full rounded-lg bg-[#18181B]"
+            className="max-h-48 w-full rounded-lg bg-[#18181B]"
           />
         ) : (
           <audio
@@ -159,21 +141,15 @@ export function MediaDropzone({
       </div>
 
       {isLargeFile && (
-        <div className="mt-3 flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#92400E]">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>
-            Archivo superior a 500 MB. Al procesarse completamente en la memoria del navegador,
-            cierra otras pestañas pesadas para evitar límites de RAM en WebAssembly.
-          </span>
-        </div>
+        <p className="mt-2.5 text-xs text-[#92400E]">Archivo &gt; 500 MB.</p>
       )}
 
       {mediaError && (
         <div
           role="alert"
-          className="mt-3 flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]"
+          className="mt-2.5 flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B]"
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{mediaError}</span>
         </div>
       )}
