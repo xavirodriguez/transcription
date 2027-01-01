@@ -43,9 +43,9 @@ import { downloadTextFile, formatDuration } from '../utils/formatters';
 import {
   M3Banner,
   M3Button,
+  M3EmptyState,
   M3LinearProgress,
   M3SelectField,
-  M3Surface,
 } from './ui/m3';
 
 interface LiveTranslationStudioProps {
@@ -150,6 +150,10 @@ export function LiveTranslationStudio({
     );
   }, [config.sourceLanguage]);
 
+  const selectedLiveModel = useMemo(() => {
+    return LIVE_TRANSLATION_MODELS.find((model) => model.id === config.modelId);
+  }, [config.modelId]);
+
   const fullEnglishText = useMemo(() => buildFinalizedText(snapshot), [snapshot]);
 
   const wordCount = useMemo(() => {
@@ -226,42 +230,188 @@ export function LiveTranslationStudio({
   const showRecoveryBanner =
     recoverableSession !== null && snapshot.segments.length === 0 && !isSessionBusy;
 
+  const captureStatus = (() => {
+    switch (snapshot.status) {
+      case 'requesting_mic':
+        return {
+          title: 'Abriendo micrófono…',
+          hint: 'Acepta el permiso del navegador para empezar.',
+        };
+      case 'loading_model':
+        return {
+          title: 'Cargando modelo…',
+          hint: 'Se descarga una vez y queda guardado en la caché local.',
+        };
+      case 'listening':
+        return {
+          title: 'Escuchando',
+          hint: 'Habla con normalidad; la traducción aparece a la derecha.',
+        };
+      case 'translating':
+        return {
+          title: 'Traduciendo',
+          hint: 'El texto provisional se confirma al cerrar cada frase.',
+        };
+      case 'stopping':
+        return { title: 'Terminando…', hint: 'Procesando los últimos fragmentos.' };
+      default:
+        return {
+          title: 'Micrófono inactivo',
+          hint: 'Pulsa el micrófono para empezar a escuchar.',
+        };
+    }
+  })();
+
+  const captureBadgeLabel = isCapturingMic
+    ? 'En directo'
+    : isSessionBusy
+      ? 'Preparando'
+      : 'Inactivo';
+
+  const canPressCapture =
+    envDiagnostics.supported && !sttBusy && snapshot.status !== 'stopping';
+
   return (
     <div
-      className={`grid grid-cols-1 items-start gap-5 lg:grid-cols-[328px_1fr] ${
-        isSessionBusy ? 'pb-24 lg:pb-0' : ''
+      className={`grid grid-cols-1 items-start gap-5 md:grid-cols-[320px_minmax(0,1fr)] lg:grid-cols-[344px_minmax(0,1fr)] lg:gap-6 ${
+        isSessionBusy ? 'pb-24 md:pb-0' : ''
       }`}
     >
-      <M3Surface tone="low" className="p-4 sm:p-5">
-        <div className="space-y-4">
-          {isSessionBusy && (
+      <div className="min-w-0 space-y-4">
+        <section
+          aria-label="Control de captura"
+          className="rounded-[var(--radius-md-lg)] bg-md-surface-container-low p-4 sm:p-5"
+        >
+          <header className="mb-4 flex items-center justify-between gap-2">
+            <div className="flex items-baseline gap-2.5">
+              <span className="md-overline text-md-primary">01</span>
+              <h2 className="md-typescale-title-medium text-md-on-surface">Micrófono</h2>
+            </div>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-md-full)] px-2.5 py-1 text-[11px] font-semibold ${
+                isCapturingMic
+                  ? 'bg-md-success-container text-md-on-success-container'
+                  : 'bg-md-surface-container text-md-on-surface-variant'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full ${
+                  isCapturingMic ? 'animate-pulse bg-md-success' : 'bg-md-outline'
+                }`}
+              />
+              {captureBadgeLabel}
+            </span>
+          </header>
+
+          <div className="flex flex-col items-center gap-3 rounded-[var(--radius-md-md)] bg-md-surface-container-lowest px-4 pb-5 pt-6 text-center">
+            <button
+              type="button"
+              onClick={isSessionBusy ? handleStop : handleStart}
+              disabled={isSessionBusy ? snapshot.status === 'stopping' : !canPressCapture}
+              aria-label={isSessionBusy ? 'Detener captura' : 'Iniciar captura de micrófono'}
+              className={`m3-state flex h-20 w-20 items-center justify-center rounded-[var(--radius-md-full)] transition-colors duration-[var(--duration-md-short)] disabled:cursor-not-allowed disabled:bg-md-surface-container-highest disabled:text-md-on-surface-variant/50 ${
+                isSessionBusy ? 'bg-md-error text-md-on-error' : 'bg-md-primary text-md-on-primary'
+              }`}
+            >
+              {isSessionBusy ? (
+                <Square className="h-7 w-7" aria-hidden="true" />
+              ) : (
+                <Mic className="h-8 w-8" aria-hidden="true" />
+              )}
+            </button>
+
+            <div aria-live="polite">
+              <p className="md-typescale-title-small text-md-on-surface">{captureStatus.title}</p>
+              <p className="md-typescale-body-small mx-auto mt-0.5 max-w-[230px] text-balance text-md-on-surface-variant">
+                {captureStatus.hint}
+              </p>
+            </div>
+
+            {isSessionBusy && snapshot.sessionElapsedMs > 0 && (
+              <p className="font-mono text-xs tabular-nums text-md-on-surface-variant">
+                {formatDuration(Math.floor(snapshot.sessionElapsedMs / 1000))}
+              </p>
+            )}
+
+            {isCapturingMic && (
+              <div className="w-full">
+                <M3LinearProgress
+                  value={micMeterPercent}
+                  tone={snapshot.intakePaused ? 'tertiary' : 'success'}
+                  ariaLabel="Nivel de micrófono"
+                />
+              </div>
+            )}
+
+            {snapshot.status === 'loading_model' && snapshot.modelProgress && (
+              <div className="w-full">
+                <M3LinearProgress
+                  value={snapshot.modelProgress.overallProgress}
+                  ariaLabel="Cargando modelo"
+                />
+              </div>
+            )}
+          </div>
+
+          {snapshot.queue.warningMessage && (
+            <M3Banner tone="warning" className="mt-3">
+              {snapshot.queue.warningMessage}
+            </M3Banner>
+          )}
+
+          {isSessionBusy && snapshot.queue.pendingCount > 0 && (
             <M3Button
               variant="outlined"
               size="sm"
               fullWidth
-              onClick={() => setMobileConfigExpanded((prev) => !prev)}
-              className="justify-between bg-md-surface-container-lowest lg:hidden"
+              className="mt-3"
+              onClick={handleDiscardPending}
             >
-              <span>{mobileConfigExpanded ? 'Ocultar ajustes' : 'Ajustes'}</span>
-              {mobileConfigExpanded ? (
-                <ChevronUp className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="h-4 w-4" aria-hidden="true" />
-              )}
+              <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Descartar cola ({snapshot.queue.pendingCount})</span>
             </M3Button>
           )}
+        </section>
+
+        <section
+          aria-label="Ajustes de traducción"
+          className="rounded-[var(--radius-md-lg)] bg-md-surface-container-low p-4 sm:p-5"
+        >
+          <header className="mb-4 flex items-center justify-between gap-2">
+            <div className="flex items-baseline gap-2.5">
+              <span className="md-overline text-md-primary">02</span>
+              <h2 className="md-typescale-title-medium text-md-on-surface">Ajustes</h2>
+            </div>
+            {isSessionBusy && (
+              <button
+                type="button"
+                onClick={() => setMobileConfigExpanded((prev) => !prev)}
+                aria-expanded={mobileConfigExpanded}
+                className="md-typescale-label-large inline-flex items-center gap-1 rounded-[var(--radius-md-full)] px-2 py-1 text-md-primary md:hidden"
+              >
+                <span>{mobileConfigExpanded ? 'Ocultar' : 'Mostrar'}</span>
+                {mobileConfigExpanded ? (
+                  <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+            )}
+          </header>
 
           <div
             className={`space-y-3.5 ${
-              isSessionBusy && !mobileConfigExpanded ? 'hidden lg:block' : 'block'
+              isSessionBusy && !mobileConfigExpanded ? 'hidden md:block' : 'block'
             }`}
           >
             <M3SelectField
               id="live-source-lang"
-              label="Idioma → Inglés"
+              label="Idioma de origen"
               value={config.sourceLanguage}
               disabled={isSessionBusy}
               onChange={(e) => setConfig({ ...config, sourceLanguage: e.target.value })}
+              hint="Se traduce siempre al inglés."
             >
               {LIVE_SOURCE_LANGUAGE_OPTIONS.map((lang) => (
                 <option key={lang.code} value={lang.code}>
@@ -272,16 +422,17 @@ export function LiveTranslationStudio({
 
             <M3SelectField
               id="live-model-select"
-              label="Modelo"
+              label="Modelo Whisper"
               value={config.modelId}
               disabled={isSessionBusy}
+              hint={selectedLiveModel?.recommendedFor}
               onChange={(e) =>
                 setConfig({ ...config, modelId: e.target.value as LiveTranslationModelId })
               }
             >
               {LIVE_TRANSLATION_MODELS.map((model) => (
                 <option key={model.id} value={model.id}>
-                  {model.label} · {model.approxSizeLabel}
+                  {model.shortLabel} · {model.approxSizeLabel}
                 </option>
               ))}
             </M3SelectField>
@@ -302,11 +453,59 @@ export function LiveTranslationStudio({
               <option value="wasm">CPU (WASM)</option>
             </M3SelectField>
           </div>
+        </section>
 
-          {!envDiagnostics.supported && envDiagnostics.reason && (
-            <M3Banner tone="error" role="alert" className="space-y-1.5">
-              <p>{envDiagnostics.reason}</p>
-              {envDiagnostics.inIframe && (
+        {!envDiagnostics.supported && envDiagnostics.reason && (
+          <M3Banner tone="error" role="alert" icon={AlertTriangle} className="space-y-1.5">
+            <p>{envDiagnostics.reason}</p>
+            {envDiagnostics.inIframe && (
+              <a
+                href={standaloneUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium underline underline-offset-2 whitespace-nowrap"
+              >
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                <span>Abrir en una pestaña nueva</span>
+              </a>
+            )}
+          </M3Banner>
+        )}
+
+        {envDiagnostics.supported &&
+          envDiagnostics.blockingCause === 'user_denied' &&
+          snapshot.status !== 'error' && (
+            <M3Banner tone="warning" className="flex-wrap items-center justify-between gap-2">
+              <span>Permiso de micrófono denegado.</span>
+              <button
+                type="button"
+                onClick={handleStart}
+                disabled={sttBusy || isSessionBusy}
+                className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 whitespace-nowrap disabled:opacity-45"
+              >
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                <span>Reintentar</span>
+              </button>
+            </M3Banner>
+          )}
+
+        {sttBusy && (
+          <M3Banner tone="warning">
+            Hay una transcripción en curso. Espera a que termine para usar el micrófono.
+          </M3Banner>
+        )}
+
+        {snapshot.deviceNotice && (
+          <M3Banner tone="warning" icon={AlertTriangle}>
+            {snapshot.deviceNotice}
+          </M3Banner>
+        )}
+
+        {snapshot.errorMessage && (
+          <M3Banner tone="error" role="alert" icon={AlertTriangle} className="space-y-1.5">
+            <p>{snapshot.errorMessage}</p>
+            {(snapshot.errorReason === 'iframe_policy' || snapshot.errorReason === 'user_denied') &&
+              envDiagnostics.inIframe && (
                 <a
                   href={standaloneUrl}
                   target="_blank"
@@ -314,167 +513,32 @@ export function LiveTranslationStudio({
                   className="inline-flex items-center gap-1 font-medium underline underline-offset-2 whitespace-nowrap"
                 >
                   <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  <span>Abrir aparte</span>
+                  <span>Abrir en una pestaña nueva</span>
                 </a>
               )}
-            </M3Banner>
-          )}
-
-          {envDiagnostics.supported &&
-            envDiagnostics.blockingCause === 'user_denied' &&
-            snapshot.status !== 'error' && (
-              <M3Banner tone="warning" className="flex flex-wrap items-center justify-between gap-2">
-                <span>Permiso de micrófono denegado.</span>
-                <button
-                  type="button"
-                  onClick={handleStart}
-                  disabled={sttBusy || isSessionBusy}
-                  className="inline-flex items-center gap-1 font-medium underline underline-offset-2 whitespace-nowrap"
-                >
-                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                  <span>Reintentar</span>
-                </button>
-              </M3Banner>
-            )}
-
-          {sttBusy && (
-            <M3Banner tone="warning" className="py-2">
-              Transcripción en curso.
-            </M3Banner>
-          )}
-
-          <div>
-            {!isSessionBusy ? (
-              <M3Button
-                variant="filled"
-                size="lg"
-                fullWidth
-                onClick={handleStart}
-                disabled={!envDiagnostics.supported || sttBusy}
-              >
-                <Mic className="h-4 w-4" aria-hidden="true" />
-                <span>Iniciar</span>
-              </M3Button>
-            ) : (
-              <div className="space-y-2">
-                <M3Button
-                  variant="danger-tonal"
-                  size="lg"
-                  fullWidth
-                  onClick={handleStop}
-                  disabled={snapshot.status === 'stopping'}
-                >
-                  <Square className="h-4 w-4" aria-hidden="true" />
-                  <span>{snapshot.status === 'stopping' ? 'Terminando…' : 'Detener'}</span>
-                </M3Button>
-
-                {snapshot.queue.pendingCount > 0 && (
-                  <M3Button
-                    variant="outlined"
-                    size="sm"
-                    fullWidth
-                    onClick={handleDiscardPending}
-                  >
-                    <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Descartar cola ({snapshot.queue.pendingCount})</span>
-                  </M3Button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {(isSessionBusy || snapshot.errorMessage || snapshot.deviceNotice) && (
-            <div className="space-y-2.5 border-t border-md-outline-variant/60 pt-3 text-xs">
-              {isSessionBusy && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 font-medium text-md-on-surface">
-                    {isCapturingMic && (
-                      <span
-                        className="h-2 w-2 rounded-full bg-md-success animate-pulse"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span>
-                      {snapshot.status === 'requesting_mic'
-                        ? 'Abriendo micrófono…'
-                        : snapshot.status === 'loading_model'
-                          ? 'Cargando modelo…'
-                          : snapshot.status === 'stopping'
-                            ? 'Terminando…'
-                            : 'Escuchando'}
-                    </span>
-                  </span>
-                  {snapshot.sessionElapsedMs > 0 && (
-                    <span className="font-mono tabular-nums text-md-on-surface-variant">
-                      {formatDuration(Math.floor(snapshot.sessionElapsedMs / 1000))}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {isCapturingMic && (
-                <M3LinearProgress
-                  value={micMeterPercent}
-                  tone={snapshot.intakePaused ? 'tertiary' : 'success'}
-                  ariaLabel="Nivel de micrófono"
-                />
-              )}
-
-              {snapshot.status === 'loading_model' && snapshot.modelProgress && (
-                <M3LinearProgress
-                  value={snapshot.modelProgress.overallProgress}
-                  tone="primary"
-                  ariaLabel="Cargando modelo"
-                />
-              )}
-
-              {snapshot.queue.warningMessage && (
-                <p className="text-md-on-tertiary-container">{snapshot.queue.warningMessage}</p>
-              )}
-
-              {snapshot.deviceNotice && (
-                <M3Banner tone="warning" className="flex items-start gap-2 py-2">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{snapshot.deviceNotice}</span>
-                </M3Banner>
-              )}
-
-              {snapshot.errorMessage && (
-                <M3Banner tone="error" role="alert" className="space-y-1.5 py-2">
-                  <p>{snapshot.errorMessage}</p>
-                  {(snapshot.errorReason === 'iframe_policy' ||
-                    snapshot.errorReason === 'user_denied') &&
-                    envDiagnostics.inIframe && (
-                      <a
-                        href={standaloneUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-medium underline underline-offset-2 whitespace-nowrap"
-                      >
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        <span>Abrir aparte</span>
-                      </a>
-                    )}
-                </M3Banner>
-              )}
-            </div>
-          )}
-        </div>
-      </M3Surface>
+          </M3Banner>
+        )}
+      </div>
 
       <section
         aria-label="Traducción al inglés"
-        className="flex min-h-[480px] flex-col rounded-[var(--radius-md-lg)] border border-md-outline-variant/80 bg-md-surface-container-lowest"
+        className="flex min-h-[520px] min-w-0 flex-col overflow-hidden rounded-[var(--radius-md-lg)] border border-md-outline-variant bg-md-surface-container-lowest"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-md-outline-variant/60 px-4 py-3 sm:px-5">
-          <span className="inline-flex items-center gap-2 font-mono text-xs text-md-on-surface-variant">
-            {isCapturingMic && (
-              <span className="h-2 w-2 rounded-full bg-md-success animate-pulse" aria-hidden="true" />
-            )}
-            <span>{sourceLanguageLabel} → Inglés</span>
-          </span>
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-md-outline-variant px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <h2 className="md-typescale-title-medium text-md-on-surface">Traducción</h2>
+            <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-md-full)] bg-md-surface-container px-2.5 py-1 font-mono text-[11px] text-md-on-surface-variant">
+              {isCapturingMic && (
+                <span
+                  className="h-1.5 w-1.5 animate-pulse rounded-full bg-md-success"
+                  aria-hidden="true"
+                />
+              )}
+              {sourceLanguageLabel} → Inglés
+            </span>
+          </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <M3Button
               variant="outlined"
               size="sm"
@@ -492,7 +556,7 @@ export function LiveTranslationStudio({
               disabled={!fullEnglishText.trim()}
             >
               {copied ? (
-                <Check className="h-3.5 w-3.5 text-md-success" aria-hidden="true" />
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
               ) : (
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
               )}
@@ -504,61 +568,67 @@ export function LiveTranslationStudio({
               size="sm"
               onClick={handleDownloadTxt}
               disabled={!fullEnglishText.trim()}
+              aria-label="Descargar traducción en TXT"
+              title="Descargar TXT"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               <span>TXT</span>
             </M3Button>
           </div>
-        </div>
+        </header>
 
         {showRecoveryBanner && recoverableSession && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-md-tertiary/20 bg-md-tertiary-container px-4 py-2.5 text-xs text-md-on-tertiary-container sm:px-5">
-            <span className="flex items-center gap-1.5 font-medium">
-              <History className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Sesión anterior ({recoverableSession.segments.length})</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-md-outline-variant bg-md-tertiary-container px-4 py-3 text-md-on-tertiary-container sm:px-5">
+            <span className="inline-flex items-center gap-2 text-xs font-medium">
+              <History className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Sesión anterior sin cerrar · {recoverableSession.segments.length} fragmentos
+              </span>
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <M3Button
                 variant="outlined"
                 size="sm"
                 onClick={handleRestoreSession}
-                className="border-md-tertiary/40 bg-md-surface-container-lowest text-md-on-tertiary-container hover:bg-md-surface-container"
+                className="border-current text-current"
               >
                 Recuperar
               </M3Button>
-              <button
-                type="button"
+              <M3Button
+                variant="text"
+                size="sm"
                 onClick={handleDismissRecoverableSession}
-                className="font-medium underline underline-offset-2 whitespace-nowrap"
+                className="text-current"
               >
                 Descartar
-              </button>
+              </M3Button>
             </div>
           </div>
         )}
 
         {snapshot.segments.length === 0 && !snapshot.provisionalText ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-6 py-16 text-center">
-            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-md-surface-container text-md-on-surface-variant">
-              <Mic className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <p className="text-sm text-md-on-surface-variant">La traducción aparecerá aquí.</p>
-          </div>
+          <M3EmptyState
+            icon={Mic}
+            title="Aún no hay traducción"
+            description="Pulsa el botón del micrófono y habla con normalidad: verás el texto en inglés a medida que se procesa."
+          />
         ) : (
-          <div className="max-h-[560px] flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-5 sm:py-5">
-            {snapshot.segments.map((segment) => (
-              <p
-                key={segment.id}
-                className="border-b border-md-outline-variant/50 pb-3 text-[15px] leading-[1.75] text-md-on-surface last:border-b-0"
-              >
-                {segment.text}
-              </p>
-            ))}
+          <div className="max-h-[560px] flex-1 overflow-y-auto px-4 py-4 sm:px-5 sm:py-5">
+            <ol className="space-y-3">
+              {snapshot.segments.map((segment) => (
+                <li
+                  key={segment.id}
+                  className="border-b border-md-outline-variant/70 pb-3 text-[15.5px] leading-[1.75] text-md-on-surface last:border-b-0 sm:text-base"
+                >
+                  {segment.text}
+                </li>
+              ))}
+            </ol>
 
             {snapshot.provisionalText && (
               <p
                 aria-live="polite"
-                className="rounded-[var(--radius-md-md)] border border-dashed border-md-outline/60 bg-md-surface-container-low px-3.5 py-2.5 text-[15px] leading-[1.65] italic text-md-on-surface-variant"
+                className="mt-3 rounded-[var(--radius-md-md)] border border-dashed border-md-outline bg-md-surface-container-low px-3.5 py-2.5 text-[15px] italic leading-[1.65] text-md-on-surface-variant"
               >
                 {snapshot.provisionalText}
               </p>
@@ -568,19 +638,19 @@ export function LiveTranslationStudio({
         )}
 
         {snapshot.segments.length > 0 && (
-          <div className="flex items-center gap-2 border-t border-md-outline-variant/50 px-4 py-2.5 font-mono text-[11px] tabular-nums text-md-on-surface-variant sm:px-5">
+          <footer className="flex items-center gap-2 border-t border-md-outline-variant px-4 py-2.5 font-mono text-[11px] tabular-nums text-md-on-surface-variant sm:px-5">
             <span>{snapshot.segments.length} fragmentos</span>
             <span aria-hidden="true">·</span>
             <span>{wordCount} palabras</span>
-          </div>
+          </footer>
         )}
       </section>
 
       {isSessionBusy && (
-        <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-md-outline-variant bg-md-surface-container-low/95 px-4 py-2.5 shadow-[var(--shadow-md-2)] backdrop-blur-sm pb-safe lg:hidden">
+        <div className="fixed inset-x-0 bottom-[calc(84px+env(safe-area-inset-bottom))] z-20 mx-3 flex items-center justify-between gap-3 rounded-[var(--radius-md-full)] border border-md-outline-variant bg-md-surface-container-high/95 px-4 py-2 shadow-[var(--shadow-md-2)] backdrop-blur-md md:hidden">
           <div className="flex items-center gap-2 font-mono text-xs tabular-nums text-md-on-surface">
             {isCapturingMic && (
-              <span className="h-2 w-2 rounded-full bg-md-success animate-pulse" aria-hidden="true" />
+              <span className="h-2 w-2 animate-pulse rounded-full bg-md-success" aria-hidden="true" />
             )}
             <span>
               {formatDuration(Math.floor(snapshot.sessionElapsedMs / 1000))}
@@ -589,7 +659,7 @@ export function LiveTranslationStudio({
           </div>
           <M3Button
             variant="danger-tonal"
-            size="md"
+            size="sm"
             onClick={handleStop}
             disabled={snapshot.status === 'stopping'}
           >

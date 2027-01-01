@@ -6,7 +6,7 @@ import type {
   TranscriptionConfig,
   WhisperModelId,
 } from '../types/transcription';
-import { M3Banner, M3Button, M3SelectField, M3Surface } from './ui/m3';
+import { M3Banner, M3Button, M3SelectField, M3StepCard, M3Switch } from './ui/m3';
 
 interface ConfigurationPanelProps {
   config: TranscriptionConfig;
@@ -53,26 +53,30 @@ export function ConfigurationPanel({
     (webgpuAvailable === false || config.devicePreference === 'wasm');
 
   return (
-    <M3Surface tone="low" className="p-4 sm:p-5">
+    <M3StepCard
+      step="02"
+      title="Modelo y motor"
+      trailing={
+        hasManualModelOverride ? (
+          <button
+            type="button"
+            onClick={onResetModelOverride}
+            disabled={isProcessing}
+            className="rounded-[var(--radius-md-xs)] text-xs font-medium text-md-primary underline-offset-2 hover:underline disabled:opacity-45"
+          >
+            Volver a automático
+          </button>
+        ) : undefined
+      }
+    >
       <div className="space-y-4">
         <M3SelectField
           id="model-select"
-          label="Modelo"
+          label="Modelo Whisper"
           value={config.modelId}
           disabled={isProcessing}
           onChange={(e) =>
             onChangeConfig({ ...config, modelId: e.target.value as WhisperModelId })
-          }
-          action={
-            hasManualModelOverride ? (
-              <button
-                type="button"
-                onClick={onResetModelOverride}
-                className="text-[11px] font-medium text-md-primary hover:underline"
-              >
-                Automático
-              </button>
-            ) : undefined
           }
         >
           {availableModels.map((model) => (
@@ -83,16 +87,15 @@ export function ConfigurationPanel({
         </M3SelectField>
 
         {showLargeTurboWarning && (
-          <M3Banner tone="warning" className="flex items-center gap-2 py-2">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Large v3 Turbo requiere WebGPU.</span>
+          <M3Banner tone="warning" icon={AlertTriangle}>
+            Large v3 Turbo requiere WebGPU. Cambia a un modelo Base o Small, o usa el motor WASM.
           </M3Banner>
         )}
 
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-1">
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-1">
           <M3SelectField
             id="language-select"
-            label="Idioma"
+            label="Idioma del audio"
             value={config.language}
             disabled={isProcessing}
             onChange={(e) => onChangeConfig({ ...config, language: e.target.value })}
@@ -121,45 +124,51 @@ export function ConfigurationPanel({
           </M3SelectField>
         </div>
 
-        <label className="flex min-h-[36px] cursor-pointer items-center gap-2.5 text-sm text-md-on-surface">
-          <input
-            type="checkbox"
-            checked={config.includeTimestamps}
-            disabled={isProcessing}
-            onChange={(e) =>
-              onChangeConfig({ ...config, includeTimestamps: e.target.checked })
-            }
-            className="h-4 w-4 rounded border-md-outline accent-md-primary"
-          />
-          <span>Marcas de tiempo</span>
-        </label>
+        <M3Switch
+          checked={config.includeTimestamps}
+          disabled={isProcessing}
+          onChange={(next) => onChangeConfig({ ...config, includeTimestamps: next })}
+          label="Incluir marcas de tiempo"
+        />
 
-        {!isProcessing ? (
-          <M3Button
-            variant="filled"
-            size="lg"
-            fullWidth
-            onClick={onStartTranscription}
-            disabled={!hasMedia}
-          >
-            <Play className="h-4 w-4" aria-hidden="true" />
-            <span>Transcribir</span>
-          </M3Button>
-        ) : (
-          <M3Button
-            variant="danger-tonal"
-            size="lg"
-            fullWidth
-            onClick={onCancelTranscription}
-          >
-            <Square className="h-4 w-4" aria-hidden="true" />
-            <span>Cancelar</span>
-          </M3Button>
-        )}
+        <div className="space-y-2 border-t border-md-outline-variant/70 pt-4">
+          {!isProcessing ? (
+            <>
+              <M3Button
+                variant="filled"
+                size="lg"
+                fullWidth
+                onClick={onStartTranscription}
+                disabled={!hasMedia}
+              >
+                <Play className="h-4 w-4" aria-hidden="true" />
+                <span>Transcribir</span>
+              </M3Button>
+              {!hasMedia && (
+                <p className="md-typescale-body-small text-center text-md-on-surface-variant">
+                  Carga un archivo para empezar.
+                </p>
+              )}
+            </>
+          ) : (
+            <M3Button
+              variant="danger-tonal"
+              size="lg"
+              fullWidth
+              onClick={onCancelTranscription}
+            >
+              <Square className="h-4 w-4" aria-hidden="true" />
+              <span>Cancelar</span>
+            </M3Button>
+          )}
+        </div>
 
-        <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
-          <span className="truncate text-md-on-surface-variant">
-            {cacheNotice ? 'Caché vaciada.' : ''}
+        <div className="flex min-h-[36px] items-center justify-between gap-2">
+          <span
+            role="status"
+            className="md-typescale-body-small truncate text-md-on-surface-variant"
+          >
+            {cacheNotice ? 'Caché local vaciada.' : ''}
           </span>
           <M3Button
             variant="text"
@@ -172,6 +181,6 @@ export function ConfigurationPanel({
           </M3Button>
         </div>
       </div>
-    </M3Surface>
+    </M3StepCard>
   );
 }

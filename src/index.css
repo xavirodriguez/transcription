@@ -1,12 +1,18 @@
 @import "tailwindcss";
 
 @theme {
+  /* Material Design 3 — ventanas (window size classes) */
+  --breakpoint-sm: 600px;
+  --breakpoint-md: 840px;
+  --breakpoint-lg: 1200px;
+  --breakpoint-xl: 1600px;
+
   /* Tipografía editorial preservada */
   --font-display: "Fraunces", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  /* Material Design 3 — Color roles (tema claro cálido editorial + cobalto) */
+  /* Material Design 3 — Roles de color (esquema claro: papel cálido + tinta cobalto) */
   --color-md-surface: #faf8f4;
   --color-md-surface-dim: #eceae3;
   --color-md-surface-bright: #fffefc;
@@ -25,6 +31,10 @@
   --color-md-on-primary: #ffffff;
   --color-md-primary-container: #dce6fa;
   --color-md-on-primary-container: #0e2b6b;
+  --color-md-primary-fixed: #dce6fa;
+  --color-md-primary-fixed-dim: #b3c5ff;
+  --color-md-on-primary-fixed: #0e2b6b;
+  --color-md-on-primary-fixed-variant: #25439c;
 
   --color-md-secondary: #545e70;
   --color-md-on-secondary: #ffffff;
@@ -42,41 +52,113 @@
   --color-md-on-error-container: #410e0b;
 
   --color-md-success: #1b6b3a;
+  --color-md-on-success: #ffffff;
   --color-md-success-container: #d8f1e0;
   --color-md-on-success-container: #0d3b1e;
 
-  /* Material Design 3 — Shape scale */
+  --color-md-inverse-surface: #31302b;
+  --color-md-inverse-on-surface: #f4f2ec;
+  --color-md-inverse-primary: #b3c5ff;
+
+  /* Material Design 3 — Escala de forma */
   --radius-md-xs: 4px;
   --radius-md-sm: 8px;
   --radius-md-md: 12px;
   --radius-md-lg: 16px;
-  --radius-md-xl: 24px;
+  --radius-md-xl: 28px;
   --radius-md-full: 9999px;
 
-  /* Material Design 3 — Elevation shadows (sobrias, solo capas flotantes) */
+  /* Material Design 3 — Elevación (solo capas flotantes) */
   --shadow-md-1: 0 1px 2px 0 rgb(27 27 24 / 0.06), 0 1px 3px 1px rgb(27 27 24 / 0.04);
   --shadow-md-2: 0 1px 2px 0 rgb(27 27 24 / 0.08), 0 2px 6px 2px rgb(27 27 24 / 0.06);
   --shadow-md-3: 0 4px 12px 2px rgb(27 27 24 / 0.1), 0 2px 4px 0 rgb(27 27 24 / 0.06);
+  --shadow-md-4: 0 8px 24px 4px rgb(27 27 24 / 0.12), 0 3px 8px 0 rgb(27 27 24 / 0.08);
 
-  /* Material Design 3 — Motion */
+  /* Material Design 3 — Movimiento */
   --ease-md-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-md-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1);
   --duration-md-short: 150ms;
-  --duration-md-medium: 220ms;
+  --duration-md-medium: 250ms;
+  --duration-md-long: 400ms;
+}
+
+/* Material Design 3 — Esquema oscuro (se aplica por sistema operativo) */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-md-surface: #141310;
+    --color-md-surface-dim: #0f0e0c;
+    --color-md-surface-bright: #3a3832;
+    --color-md-surface-container-lowest: #0e0d0b;
+    --color-md-surface-container-low: #1c1b17;
+    --color-md-surface-container: #201f1a;
+    --color-md-surface-container-high: #2b2924;
+    --color-md-surface-container-highest: #36342e;
+
+    --color-md-on-surface: #e9e5db;
+    --color-md-on-surface-variant: #cbc5b6;
+    --color-md-outline: #969080;
+    --color-md-outline-variant: #4a473d;
+
+    --color-md-primary: #b3c5ff;
+    --color-md-on-primary: #0b2a75;
+    --color-md-primary-container: #25439c;
+    --color-md-on-primary-container: #dbe2ff;
+    --color-md-primary-fixed: #dce6fa;
+    --color-md-primary-fixed-dim: #b3c5ff;
+    --color-md-on-primary-fixed: #0e2b6b;
+    --color-md-on-primary-fixed-variant: #25439c;
+
+    --color-md-secondary: #bfc6da;
+    --color-md-on-secondary: #293042;
+    --color-md-secondary-container: #3f4759;
+    --color-md-on-secondary-container: #dbe3f8;
+
+    --color-md-tertiary: #ffb95c;
+    --color-md-on-tertiary: #472a00;
+    --color-md-tertiary-container: #6b4300;
+    --color-md-on-tertiary-container: #ffddb3;
+
+    --color-md-error: #ffb4ab;
+    --color-md-on-error: #690005;
+    --color-md-error-container: #93000a;
+    --color-md-on-error-container: #ffdad6;
+
+    --color-md-success: #7adba0;
+    --color-md-on-success: #00391a;
+    --color-md-success-container: #0f4a28;
+    --color-md-on-success-container: #b8f0cd;
+
+    --color-md-inverse-surface: #e9e5db;
+    --color-md-inverse-on-surface: #31302b;
+    --color-md-inverse-primary: #1e4eb8;
+
+    --shadow-md-1: 0 1px 2px 0 rgb(0 0 0 / 0.4), 0 1px 3px 1px rgb(0 0 0 / 0.24);
+    --shadow-md-2: 0 1px 2px 0 rgb(0 0 0 / 0.44), 0 2px 6px 2px rgb(0 0 0 / 0.3);
+    --shadow-md-3: 0 4px 12px 2px rgb(0 0 0 / 0.5), 0 2px 4px 0 rgb(0 0 0 / 0.32);
+    --shadow-md-4: 0 8px 24px 4px rgb(0 0 0 / 0.55), 0 3px 8px 0 rgb(0 0 0 / 0.36);
+  }
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
+    color-scheme: light dark;
     scroll-behavior: smooth;
     background-color: var(--color-md-surface);
     color: var(--color-md-on-surface);
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
   }
 
   body {
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
     overflow-x: clip;
+  }
+
+  ::selection {
+    background-color: var(--color-md-primary-container);
+    color: var(--color-md-on-primary-container);
   }
 
   button,
@@ -103,6 +185,222 @@
 
   .pt-safe {
     padding-top: env(safe-area-inset-top);
+  }
+}
+
+@layer components {
+  /* Material Design 3 — Escala tipográfica ---------------------------------- */
+  .md-typescale-display-small {
+    font-family: var(--font-display);
+    font-size: 2.25rem;
+    line-height: 2.75rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+
+  .md-typescale-headline-medium {
+    font-family: var(--font-display);
+    font-size: 1.75rem;
+    line-height: 2.25rem;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+  }
+
+  .md-typescale-headline-small {
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    line-height: 2rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .md-typescale-title-large {
+    font-family: var(--font-sans);
+    font-size: 1.375rem;
+    line-height: 1.75rem;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+  }
+
+  .md-typescale-title-medium {
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.5rem;
+    font-weight: 600;
+    letter-spacing: 0.005em;
+  }
+
+  .md-typescale-title-small {
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+    letter-spacing: 0.005em;
+  }
+
+  .md-typescale-body-large {
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.5rem;
+    font-weight: 400;
+    letter-spacing: 0.005em;
+  }
+
+  .md-typescale-body-medium {
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.375rem;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+  }
+
+  .md-typescale-body-small {
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+  }
+
+  .md-typescale-label-large {
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+    letter-spacing: 0.008em;
+  }
+
+  .md-typescale-label-medium {
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  .md-typescale-label-small {
+    font-family: var(--font-sans);
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+  }
+
+  /* Overline editorial para numerar pasos y secciones */
+  .md-overline {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  /* Material Design 3 — Capa de estado (hover 8 %, foco 10 %, pulsado 12 %) */
+  .m3-state {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .m3-state::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-color: currentColor;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-md-short) var(--ease-md-standard);
+  }
+
+  @media (hover: hover) {
+    .m3-state:hover:not(:disabled):not([aria-disabled="true"])::after {
+      opacity: 0.08;
+    }
+  }
+
+  .m3-state:active:not(:disabled):not([aria-disabled="true"])::after {
+    opacity: 0.12;
+  }
+
+  .m3-state:focus-visible:not(:disabled)::after {
+    opacity: 0.1;
+  }
+
+  .m3-indeterminate {
+    width: 40%;
+    animation: m3-indeterminate 1.6s var(--ease-md-emphasized) infinite;
+  }
+
+  @keyframes m3-indeterminate {
+    from {
+      transform: translateX(-110%);
+    }
+    to {
+      transform: translateX(260%);
+    }
+  }
+
+  /* Material Design 3 — Deslizador continuo */
+  .m3-slider {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 100%;
+    height: 1.75rem;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .m3-slider:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+
+  .m3-slider::-webkit-slider-runnable-track {
+    height: 0.375rem;
+    border-radius: var(--radius-md-full);
+    background: linear-gradient(
+      to right,
+      var(--color-md-primary) 0 var(--m3-slider-fill, 0%),
+      var(--color-md-surface-container-highest) var(--m3-slider-fill, 0%) 100%
+    );
+  }
+
+  .m3-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-top: -0.4375rem;
+    border: none;
+    border-radius: var(--radius-md-full);
+    background-color: var(--color-md-primary);
+    transition: transform var(--duration-md-short) var(--ease-md-standard);
+  }
+
+  .m3-slider:hover:not(:disabled)::-webkit-slider-thumb,
+  .m3-slider:active:not(:disabled)::-webkit-slider-thumb {
+    transform: scale(1.12);
+  }
+
+  .m3-slider::-moz-range-track {
+    height: 0.375rem;
+    border-radius: var(--radius-md-full);
+    background: var(--color-md-surface-container-highest);
+  }
+
+  .m3-slider::-moz-range-progress {
+    height: 0.375rem;
+    border-radius: var(--radius-md-full);
+    background: var(--color-md-primary);
+  }
+
+  .m3-slider::-moz-range-thumb {
+    width: 1.25rem;
+    height: 1.25rem;
+    border: none;
+    border-radius: var(--radius-md-full);
+    background-color: var(--color-md-primary);
   }
 }
 

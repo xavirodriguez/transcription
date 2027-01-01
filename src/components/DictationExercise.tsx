@@ -3,7 +3,7 @@ import { CheckCircle2, Eye, EyeOff, Repeat, RotateCcw } from 'lucide-react';
 import type { TTSTimedSegment } from '../types/tts';
 import { evaluateFrenchDictation, type DictationEvaluationResult } from '../utils/frenchDictation';
 import { formatTimestampShort } from '../utils/formatters';
-import { M3Button, M3Surface } from './ui/m3';
+import { M3Button, M3Surface, M3Switch } from './ui/m3';
 
 interface DictationExerciseProps {
   takeId: string;
@@ -45,22 +45,17 @@ export function DictationExercise({
 
   return (
     <div className="mt-2 space-y-3">
-      <div className="flex flex-wrap items-center justify-end gap-3 text-xs text-md-on-surface-variant">
-        <label className="inline-flex cursor-pointer items-center gap-1.5">
-          <input
-            type="checkbox"
-            checked={hideEditorText}
-            onChange={(e) => onToggleHideEditorText(e.target.checked)}
-            className="h-3.5 w-3.5 rounded border-md-outline accent-md-primary"
-          />
-          <span>Ocultar editor</span>
-        </label>
+      <div className="flex flex-wrap items-center justify-end gap-1 text-xs text-md-on-surface-variant">
+        <M3Switch
+          checked={hideEditorText}
+          onChange={onToggleHideEditorText}
+          label="Ocultar texto"
+        />
 
         <M3Button
-          variant="text"
+          variant="outlined"
           size="sm"
           onClick={() => setShowSolution((prev) => !prev)}
-          className="text-md-primary"
         >
           {showSolution ? (
             <>
@@ -124,7 +119,7 @@ export function DictationExercise({
         value={attempt}
         onChange={(e) => setAttempt(e.target.value)}
         placeholder="Écrivez ici ce que vous entendez en français…"
-        className="w-full resize-y rounded-[var(--radius-md-md)] border border-md-outline-variant bg-md-surface-container-low/60 p-3 text-sm leading-relaxed text-md-on-surface placeholder:text-md-on-surface-variant/55 focus:border-md-primary focus:bg-md-surface-container-lowest focus:outline-none"
+        className="w-full resize-y rounded-[var(--radius-md-md)] border border-md-outline bg-md-surface-container-low p-3 text-[15px] leading-[1.7] text-md-on-surface transition-colors duration-[var(--duration-md-short)] placeholder:text-md-on-surface-variant/60 focus:border-md-primary focus:bg-md-surface-container-lowest focus:outline-none"
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
