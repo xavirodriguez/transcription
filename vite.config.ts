@@ -63,10 +63,11 @@ export default defineConfig(() => {
             '**/assets/ort-*.mjs',
             '**/assets/tts.worker-*.js',
             '**/assets/whisper.worker-*.js',
+            '**/assets/translation.worker-*.js',
           ],
           runtimeCaching: [
             {
-              urlPattern: /\/assets\/(?:tts|whisper)\.worker-.*\.js$/i,
+              urlPattern: /\/assets\/(?:tts|whisper|translation)\.worker-.*\.js$/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'local-worker-bundles-cache',

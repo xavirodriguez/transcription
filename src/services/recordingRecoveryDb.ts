@@ -1,4 +1,11 @@
-import type { LiveTranslationSegment } from '../types/liveTranslation';
+import {
+  normalizeInterpreterLanguage,
+  normalizeRecoveredSegment,
+} from './interpreterLanguages';
+import type {
+  InterpreterWhisperLanguage,
+  LiveTranslationSegment,
+} from '../types/liveTranslation';
 
 const DB_NAME = 'escriba-local-recovery';
 const DB_VERSION = 1;
@@ -8,7 +15,8 @@ const ACTIVE_KEY = 'latest';
 export interface RecoverableLiveSession {
   id: string;
   updatedAt: number;
-  sourceLanguage: string;
+  sourceLanguage: InterpreterWhisperLanguage;
+  targetLanguage: InterpreterWhisperLanguage;
   modelId: string;
   segments: LiveTranslationSegment[];
   elapsedMs: number;
@@ -49,6 +57,7 @@ export async function saveRecoverableLiveSession(
         id: ACTIVE_KEY,
         updatedAt: Date.now(),
         sourceLanguage: data.sourceLanguage,
+        targetLanguage: data.targetLanguage,
         modelId: data.modelId,
         segments: data.segments,
         elapsedMs: data.elapsedMs,
@@ -65,6 +74,53 @@ export async function saveRecoverableLiveSession(
   }
 }
 
+export function normalizeRecoveredSessionRecord(raw: unknown): RecoverableLiveSession | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+  if (!Array.isArray(record.segments) || record.segments.length === 0) {
+    return null;
+  }
+
+  const sourceLanguage = normalizeInterpreterLanguage(
+    typeof record.sourceLanguage === 'string' ? record.sourceLanguage : undefined,
+    'spanish'
+  );
+  const rawTarget = typeof record.targetLanguage === 'string' ? record.targetLanguage : undefined;
+  const fallbackTarget: InterpreterWhisperLanguage =
+    sourceLanguage === 'english' ? 'spanish' : 'english';
+  const targetLanguage = normalizeInterpreterLanguage(rawTarget, fallbackTarget);
+
+  const normalizedSegments: LiveTranslationSegment[] = [];
+  for (let i = 0; i < record.segments.length; i++) {
+    const seg = normalizeRecoveredSegment(
+      record.segments[i],
+      i + 1,
+      sourceLanguage,
+      targetLanguage
+    );
+    if (seg) {
+      normalizedSegments.push(seg);
+    }
+  }
+
+  if (normalizedSegments.length === 0) {
+    return null;
+  }
+
+  return {
+    id: typeof record.id === 'string' ? record.id : ACTIVE_KEY,
+    updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : Date.now(),
+    sourceLanguage,
+    targetLanguage,
+    modelId:
+      typeof record.modelId === 'string' ? record.modelId : 'onnx-community/whisper-base',
+    segments: normalizedSegments,
+    elapsedMs: typeof record.elapsedMs === 'number' ? record.elapsedMs : 0,
+    interruptionReason:
+      typeof record.interruptionReason === 'string' ? record.interruptionReason : null,
+  };
+}
+
 export async function loadRecoverableLiveSession(): Promise<RecoverableLiveSession | null> {
   try {
     const db = await openRecoveryDb();
@@ -73,12 +129,7 @@ export async function loadRecoverableLiveSession(): Promise<RecoverableLiveSessi
       const store = tx.objectStore(STORE_NAME);
       const req = store.get(ACTIVE_KEY);
       req.onsuccess = () => {
-        const value = req.result as RecoverableLiveSession | undefined;
-        if (value && Array.isArray(value.segments) && value.segments.length > 0) {
-          resolve(value);
-        } else {
-          resolve(null);
-        }
+        resolve(normalizeRecoveredSessionRecord(req.result));
       };
       req.onerror = () => resolve(null);
       tx.oncomplete = () => db.close();

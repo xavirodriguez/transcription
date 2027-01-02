@@ -1362,7 +1362,7 @@ async function handleTranslateChunk(msg: TranslateChunkRequest): Promise<void> {
     const generatePromise = withConsoleCapture(logger.push, () =>
       transcriber.model.generate({
         inputs: inputFeatures,
-        task: 'translate',
+        task: 'transcribe',
         language: sourceLanguage,
         return_timestamps: false,
         num_frames: Math.floor(audio.length / hopLength),

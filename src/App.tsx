@@ -357,7 +357,11 @@ export default function App() {
         isProcessing={isProcessing || isLiveActive}
       />
 
-      <main className="mx-auto w-full max-w-[1200px] px-4 pb-[calc(92px+env(safe-area-inset-bottom))] pt-5 sm:px-6 md:pb-12 md:pt-7">
+      <main
+        className={`mx-auto w-full px-4 pb-[calc(92px+env(safe-area-inset-bottom))] pt-5 sm:px-6 md:pb-12 md:pt-7 ${
+          activeTab === 'live' ? 'max-w-[1360px]' : 'max-w-[1200px]'
+        }`}
+      >
         {showStatusRow && (
           <div className="mb-5 flex flex-wrap items-center gap-2">
             {!isOnline && (
@@ -448,9 +452,9 @@ export default function App() {
         <div className={activeTab === 'live' ? '' : 'hidden'}>
           <WorkspaceHeader
             className="mb-5 md:mb-6"
-            overline="Módulo 02 · Traducción en vivo"
+            overline="Módulo 02 · Intérprete en vivo"
             title="En directo"
-            description="Captura el micrófono y lee la traducción al inglés a medida que hablas."
+            description="Escucha en un idioma y lee el texto original junto con su traducción en tiempo real, sin salir del navegador."
           />
           <LiveTranslationStudio
             webgpuAvailable={webgpuAvailable}

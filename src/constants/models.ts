@@ -68,6 +68,8 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
   { code: 'german', label: 'Alemán' },
   { code: 'dutch', label: 'Neerlandés' },
   { code: 'polish', label: 'Polaco' },
+  { code: 'greek', label: 'Griego' },
+  { code: 'romanian', label: 'Rumano' },
   { code: 'russian', label: 'Ruso' },
   { code: 'japanese', label: 'Japonés' },
   { code: 'chinese', label: 'Chino' },
@@ -81,7 +83,19 @@ export const LIVE_TRANSLATION_MODELS = WHISPER_MODELS.filter(
   (model) => !model.requiresStrongWebGPU
 );
 
-export const LIVE_SOURCE_LANGUAGE_OPTIONS: LanguageOption[] = LANGUAGE_OPTIONS.filter(
-  (lang) => lang.code !== 'auto' && lang.code !== 'english'
-);
+const VERSOR_EU10_CODES = new Set([
+  'spanish',
+  'english',
+  'french',
+  'german',
+  'italian',
+  'portuguese',
+  'dutch',
+  'polish',
+  'greek',
+  'romanian',
+]);
 
+export const LIVE_SOURCE_LANGUAGE_OPTIONS: LanguageOption[] = LANGUAGE_OPTIONS.filter(
+  (lang) => VERSOR_EU10_CODES.has(lang.code)
+);

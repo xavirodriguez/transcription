@@ -5,6 +5,32 @@ export type LiveTranslationModelId =
   | 'onnx-community/whisper-base'
   | 'onnx-community/whisper-small';
 
+export type InterpreterWhisperLanguage =
+  | 'spanish'
+  | 'english'
+  | 'french'
+  | 'german'
+  | 'italian'
+  | 'portuguese'
+  | 'dutch'
+  | 'polish'
+  | 'greek'
+  | 'romanian';
+
+export type InterpreterIsoLanguage =
+  | 'es'
+  | 'en'
+  | 'fr'
+  | 'de'
+  | 'it'
+  | 'pt'
+  | 'nl'
+  | 'pl'
+  | 'el'
+  | 'ro';
+
+export type InterpreterExportMode = 'translated' | 'source' | 'both';
+
 export type LiveSessionStatus =
   | 'idle'
   | 'requesting_mic'
@@ -15,10 +41,26 @@ export type LiveSessionStatus =
   | 'stopped'
   | 'error';
 
+export type LiveLoadingPhase = 'whisper' | 'translator' | null;
+
 export type VadSplitReason = 'silence' | 'max_duration' | 'stop_flush';
 
+export interface TranslationRequest {
+  text: string;
+  sourceLanguage: InterpreterIsoLanguage;
+  targetLanguage: InterpreterIsoLanguage;
+}
+
+export interface TranslationResult {
+  translatedText: string;
+  processingTimeMs: number;
+  backendUsed: ActiveBackend;
+  fallbackNotice?: string | null;
+}
+
 export interface LiveTranslationConfig {
-  sourceLanguage: string;
+  sourceLanguage: InterpreterWhisperLanguage;
+  targetLanguage: InterpreterWhisperLanguage;
   modelId: LiveTranslationModelId;
   devicePreference: DevicePreference;
 }
@@ -26,13 +68,19 @@ export interface LiveTranslationConfig {
 export interface LiveTranslationSegment {
   id: string;
   index: number;
-  text: string;
+  sourceText: string;
+  translatedText: string;
+  sourceLanguage: InterpreterWhisperLanguage;
+  targetLanguage: InterpreterWhisperLanguage;
   capturedAt: number;
   completedAt: number;
   audioDurationMs: number;
+  asrProcessingMs: number;
+  translationProcessingMs: number;
   processingMs: number;
   latencyMs: number;
   backendUsed: ActiveBackend;
+  translationBackendUsed: ActiveBackend;
   splitReason: VadSplitReason;
 }
 
@@ -83,11 +131,14 @@ export interface LiveAudioEnvironmentDiagnostics {
 export interface LiveSessionSnapshot {
   status: LiveSessionStatus;
   statusMessage: string;
+  loadingPhase: LiveLoadingPhase;
   activeBackend: ActiveBackend | null;
+  activeTranslationBackend: ActiveBackend | null;
   fallbackNotice: string | null;
   errorMessage: string | null;
   errorReason: MicFailureReason | null;
   provisionalText: string;
+  translationPending: boolean;
   segments: LiveTranslationSegment[];
   queue: LiveQueueSnapshot;
   metrics: LiveLatencyMetrics;
